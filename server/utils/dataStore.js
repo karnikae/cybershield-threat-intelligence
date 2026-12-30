@@ -197,6 +197,41 @@ const users = {
         }
         return bcrypt.compare(enteredPassword, user.password);
     },
+
+    async ensureAdmin({ email, password, name = 'Administrator' }) {
+        const normalized = email.trim().toLowerCase();
+        if (isMongoConnected()) {
+            let user = await User.findOne({ email: normalized });
+            if (!user) {
+                user = await User.create({ name, email: normalized, password, role: 'admin' });
+            } else if (user.role !== 'admin') {
+                user.role = 'admin';
+                await user.save();
+            }
+            return user;
+        }
+
+        const store = getMemoryStore();
+        let user = store.users.find((u) => u.email === normalized);
+        if (!user) {
+            const salt = await bcrypt.genSalt(10);
+            const hashedPassword = await bcrypt.hash(password, salt);
+            user = {
+                _id: generateId(),
+                name,
+                email: normalized,
+                password: hashedPassword,
+                role: 'admin',
+                createdAt: new Date().toISOString(),
+            };
+            store.users.push(user);
+            persistMemoryStore();
+        } else if (user.role !== 'admin') {
+            user.role = 'admin';
+            persistMemoryStore();
+        }
+        return user;
+    },
 };
 
 const threats = {

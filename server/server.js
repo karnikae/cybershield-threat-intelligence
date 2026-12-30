@@ -110,10 +110,25 @@ app.use((err, req, res, _next) => {
 
 const PORT = process.env.PORT || 5000;
 
-connectDB().finally(() => {
-    app.listen(PORT, () => {
-        console.log(
-            `Server running on port ${PORT} (${dataStore.isMongoConnected() ? 'MongoDB' : 'standalone-fallback'} mode)`
-        );
+async function bootstrapAdmin() {
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const adminPassword = process.env.ADMIN_PASSWORD || '';
+    if (!adminEmail || adminPassword.length < 6) return;
+
+    try {
+        await dataStore.users.ensureAdmin({ email: adminEmail, password: adminPassword });
+        console.log('[AUTH] Bootstrap admin account ready');
+    } catch (err) {
+        console.error('[AUTH ERROR] Bootstrap admin failed:', err.message);
+    }
+}
+
+connectDB()
+    .then(() => bootstrapAdmin())
+    .finally(() => {
+        app.listen(PORT, () => {
+            console.log(
+                `Server running on port ${PORT} (${dataStore.isMongoConnected() ? 'MongoDB' : 'standalone-fallback'} mode)`
+            );
+        });
     });
-});
