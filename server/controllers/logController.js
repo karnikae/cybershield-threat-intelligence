@@ -1,10 +1,10 @@
-const Log = require('../models/Log');
+const dataStore = require('../utils/dataStore');
 
 // @desc    Get recent activity logs
 // @route   GET /api/logs
 exports.getLogs = async (req, res) => {
     try {
-        const logs = await Log.find().sort({ time: -1 }).limit(100);
+        const logs = await dataStore.logs.findRecent(100);
         return res.status(200).json(logs);
     } catch (err) {
         console.error('[LOG ERROR] getLogs:', err.message);
@@ -24,7 +24,7 @@ exports.addLog = async (req, res) => {
             return res.status(400).json({ message: 'Activity and status are required' });
         }
 
-        const newLog = await Log.create({
+        const newLog = await dataStore.logs.create({
             activity,
             status,
             level,

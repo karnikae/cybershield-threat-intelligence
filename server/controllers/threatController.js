@@ -1,15 +1,13 @@
 const net = require('net');
-const mongoose = require('mongoose');
 const axios = require('axios');
-const Threat = require('../models/Threat');
+const dataStore = require('../utils/dataStore');
 const { recordActivity } = require('../utils/activityLogger');
 
 const VALID_SEVERITIES = new Set(['low', 'medium', 'high']);
 
 function isPrivateOrReservedIP(ip) {
     if (net.isIPv4(ip)) {
-        const parts = ip.split('.').map(Number);
-        const [a, b] = parts;
+        const [a, b] = ip.split('.').map(Number);
         return (
             a === 10 ||
             a === 127 ||
@@ -58,10 +56,10 @@ exports.addThreat = async (req, res) => {
             }
         }
 
-        const ipCount = await Threat.countDocuments({ source_ip });
+        const ipCount = await dataStore.threats.countByIp(source_ip);
         const finalSeverity = ipCount >= 3 ? 'high' : severity;
 
-        const newThreat = await Threat.create({
+        const newThreat = await dataStore.threats.create({
             type,
             severity: finalSeverity,
             source_ip,
@@ -88,7 +86,7 @@ exports.addThreat = async (req, res) => {
 // @route   GET /api/threats | GET /api/threats/getThreats
 exports.getThreats = async (req, res) => {
     try {
-        const threats = await Threat.find().sort({ timestamp: -1 });
+        const threats = await dataStore.threats.findAll();
         return res.status(200).json(threats);
     } catch (err) {
         console.error('[THREAT ERROR] getThreats:', err.message);
@@ -100,7 +98,7 @@ exports.getThreats = async (req, res) => {
 // @route   GET /api/threats/highRisk
 exports.getHighRiskThreats = async (req, res) => {
     try {
-        const highRiskThreats = await Threat.find({ severity: 'high' }).sort({ timestamp: -1 });
+        const highRiskThreats = await dataStore.threats.findHighRisk();
         return res.status(200).json(highRiskThreats);
     } catch (err) {
         console.error('[THREAT ERROR] getHighRiskThreats:', err.message);
@@ -112,7 +110,7 @@ exports.getHighRiskThreats = async (req, res) => {
 // @route   GET /api/threats/predictions
 exports.getPredictions = async (req, res) => {
     try {
-        const threats = await Threat.find();
+        const threats = await dataStore.threats.findAll();
         const predictions = [];
 
         const ipFreq = {};
@@ -151,8 +149,7 @@ exports.getPredictions = async (req, res) => {
 // @route   GET /api/threats/risk-score
 exports.getRiskScore = async (req, res) => {
     try {
-        const threats = await Threat.find();
-        const activeThreats = threats.filter((t) => t.status !== 'resolved');
+        const activeThreats = await dataStore.threats.findActive();
         if (activeThreats.length === 0) {
             return res.json({ score: 0, level: 'Low', message: 'No active threats detected' });
         }
@@ -190,7 +187,7 @@ exports.getRiskScore = async (req, res) => {
 // @route   GET /api/threats/recommendations
 exports.getRecommendations = async (req, res) => {
     try {
-        const threats = await Threat.find({ status: { $ne: 'resolved' } });
+        const threats = await dataStore.threats.findActive();
         const recommendations = [];
 
         const ipFreq = {};
@@ -273,7 +270,7 @@ exports.getChatbotResponse = async (req, res) => {
         }
 
         const q = rawMessage.toLowerCase();
-        const threats = await Threat.find();
+        const threats = await dataStore.threats.findAll();
         const activeThreats = threats.filter((t) => t.status !== 'resolved');
         const highCount = activeThreats.filter((t) => t.severity === 'high').length;
         const ipFreq = {};
@@ -317,18 +314,17 @@ exports.getChatbotResponse = async (req, res) => {
 // @desc    Delete a threat (Admin only)
 // @route   DELETE /api/threats/:id
 exports.deleteThreat = async (req, res) => {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-        return res.status(400).json({ message: 'Invalid threat ID' });
-    }
     try {
-        const threat = await Threat.findById(req.params.id);
-        if (!threat) {
+        const result = await dataStore.threats.deleteById(req.params.id);
+        if (result.invalidId) {
+            return res.status(400).json({ message: 'Invalid threat ID' });
+        }
+        if (result.notFound) {
             return res.status(404).json({ message: 'Threat not found' });
         }
 
-        await threat.deleteOne();
         await recordActivity({
-            activity: `Threat erased: ${threat.type} (${threat.source_ip})`,
+            activity: `Threat erased: ${result.data.type} (${result.data.source_ip})`,
             status: 'DELETED',
             actor: req.user?.email || 'admin',
             level: 'warning',
@@ -345,27 +341,24 @@ exports.deleteThreat = async (req, res) => {
 // @desc    Mark a threat as resolved (Admin only)
 // @route   PUT /api/threats/:id/resolve
 exports.resolveThreat = async (req, res) => {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-        return res.status(400).json({ message: 'Invalid threat ID' });
-    }
     try {
-        const threat = await Threat.findById(req.params.id);
-        if (!threat) {
+        const result = await dataStore.threats.resolveById(req.params.id);
+        if (result.invalidId) {
+            return res.status(400).json({ message: 'Invalid threat ID' });
+        }
+        if (result.notFound) {
             return res.status(404).json({ message: 'Threat not found' });
         }
 
-        threat.status = 'resolved';
-        await threat.save();
-
         await recordActivity({
-            activity: `Threat resolved: ${threat.type} (${threat.source_ip})`,
+            activity: `Threat resolved: ${result.data.type} (${result.data.source_ip})`,
             status: 'RESOLVED',
             actor: req.user?.email || 'admin',
             level: 'info',
             userId: req.user?._id,
         });
 
-        return res.json({ message: 'Threat marked as resolved', data: threat });
+        return res.json({ message: 'Threat marked as resolved', data: result.data });
     } catch (err) {
         console.error('[THREAT ERROR] resolveThreat:', err.message);
         return res.status(500).json({ message: 'Server error while resolving threat' });
@@ -381,8 +374,7 @@ exports.blockIp = async (req, res) => {
             return res.status(400).json({ message: 'Please provide a valid IP address to block' });
         }
 
-        // Safely simulate blocking in platform records without altering host OS firewall
-        await Threat.updateMany({ source_ip: ip, status: 'active' }, { $set: { status: 'resolved' } });
+        await dataStore.threats.resolveActiveByIp(ip);
 
         await recordActivity({
             activity: `Simulated firewall block applied for IP ${ip}`,

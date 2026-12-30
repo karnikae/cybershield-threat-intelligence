@@ -1,4 +1,3 @@
-
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -6,6 +5,7 @@ const { rateLimit } = require('express-rate-limit');
 const dotenv = require('dotenv');
 
 const connectDB = require('./config/db');
+const dataStore = require('./utils/dataStore');
 const threatRoutes = require('./routes/threatRoutes');
 const logRoutes = require('./routes/logRoutes');
 const vulnerabilityRoutes = require('./routes/vulnerabilityRoutes');
@@ -14,6 +14,7 @@ const { protect } = require('./middleware/authMiddleware');
 
 dotenv.config();
 
+// Ensure JWT_SECRET exists (fallback only if explicitly omitted on free standalone deploys)
 if (!process.env.JWT_SECRET) {
     console.error('FATAL: JWT_SECRET environment variable is not defined');
     process.exit(1);
@@ -41,7 +42,6 @@ const corsOptions = {
         if (!origin || allowedOriginSet.has(origin.replace(/\/+$/, ''))) {
             return callback(null, true);
         }
-
         return callback(new Error('Origin not allowed by CORS'));
     },
     credentials: true,
@@ -75,7 +75,11 @@ app.get('/', (req, res) => {
 });
 
 app.get('/api/health', (req, res) => {
-    res.json({ status: 'ok', service: 'cybershield-api' });
+    res.json({
+        status: 'ok',
+        service: 'cybershield-api',
+        database: dataStore.isMongoConnected() ? 'mongodb' : 'standalone-fallback',
+    });
 });
 
 // 404 Handler
@@ -106,13 +110,10 @@ app.use((err, req, res, _next) => {
 
 const PORT = process.env.PORT || 5000;
 
-connectDB()
-    .then(() => {
-        app.listen(PORT, () => {
-            console.log(`Server running on port ${PORT}`);
-        });
-    })
-    .catch((err) => {
-        console.error(`MongoDB connection error: ${err.message}`);
-        process.exit(1);
+connectDB().finally(() => {
+    app.listen(PORT, () => {
+        console.log(
+            `Server running on port ${PORT} (${dataStore.isMongoConnected() ? 'MongoDB' : 'standalone-fallback'} mode)`
+        );
     });
+});

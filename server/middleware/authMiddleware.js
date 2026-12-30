@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const User = require('../models/User');
+const dataStore = require('../utils/dataStore');
 
 const protect = async (req, res, next) => {
     const authHeader = req.headers.authorization;
@@ -14,7 +14,7 @@ const protect = async (req, res, next) => {
         }
 
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        const user = await User.findById(decoded.id).select('-password');
+        const user = await dataStore.users.findByIdSafe(decoded.id);
         if (!user) {
             return res.status(401).json({ message: 'Not authorized, user account no longer exists' });
         }

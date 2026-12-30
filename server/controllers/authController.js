@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const User = require('../models/User');
+const dataStore = require('../utils/dataStore');
 const { recordActivity } = require('../utils/activityLogger');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -26,13 +26,12 @@ exports.registerUser = async (req, res) => {
     }
 
     try {
-        const userExists = await User.findOne({ email: rawEmail });
+        const userExists = await dataStore.users.findByEmail(rawEmail);
         if (userExists) {
             return res.status(400).json({ message: 'An account with this email already exists' });
         }
 
-        // Security: never allow self-registration as admin from public endpoint
-        const user = await User.create({
+        const user = await dataStore.users.create({
             name: rawName,
             email: rawEmail,
             password,
@@ -71,8 +70,8 @@ exports.loginUser = async (req, res) => {
     }
 
     try {
-        const user = await User.findOne({ email: rawEmail });
-        if (user && (await user.matchPassword(password))) {
+        const user = await dataStore.users.findByEmail(rawEmail);
+        if (user && (await dataStore.users.verifyPassword(user, password))) {
             await recordActivity({
                 activity: `User logged in: ${user.email} (${user.role})`,
                 status: 'SUCCESS',

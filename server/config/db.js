@@ -36,17 +36,23 @@ function normalizeMongoUri(rawUri) {
 const connectDB = async () => {
     const rawUri = process.env.MONGO_URI;
     if (!rawUri || !rawUri.trim()) {
-        throw new Error('MONGO_URI environment variable is not defined');
+        console.warn('[DB] MONGO_URI not set. Starting CyberShield in standalone fallback datastore mode.');
+        return { connected: false };
     }
 
     const { uri, meta } = normalizeMongoUri(rawUri);
     console.log('[DB] Connecting with sanitized URI metadata:', JSON.stringify(meta));
 
-    const conn = await mongoose.connect(uri, {
-        serverSelectionTimeoutMS: 10000,
-    });
-    console.log(`MongoDB Connected: ${conn.connection.host}`);
-    return conn;
+    try {
+        const conn = await mongoose.connect(uri, {
+            serverSelectionTimeoutMS: 5000,
+        });
+        console.log(`MongoDB Connected: ${conn.connection.host}`);
+        return { connected: true, conn };
+    } catch (err) {
+        console.warn(`[DB] MongoDB unavailable (${err.message}). Continuing in standalone fallback datastore mode.`);
+        return { connected: false, error: err.message };
+    }
 };
 
 module.exports = connectDB;
