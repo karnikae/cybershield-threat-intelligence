@@ -101,7 +101,7 @@ body {
 
 /* Force tiles to always sit behind Leaflet controls */
 .leaflet-map-override .leaflet-tile-pane {
-  z-index: 1;
+  z-index: 200;
 }
 
 /* Prevent the rounded wrapper from clipping tiles */
@@ -109,19 +109,49 @@ body {
   overflow: hidden !important;
 }
 
-/* Tile images must load at full opacity */
+/* Ensure Tailwind img max-width never distorts Leaflet tiles & boost dark map contrast */
 .leaflet-map-override .leaflet-tile {
   opacity: 1 !important;
-  filter: none;
+  max-width: none !important;
+  max-height: none !important;
+  filter: brightness(1.45) contrast(1.15);
+}
+
+/* Dark inversion fallback when using OpenStreetMap standard tiles */
+.leaflet-osm-dark .leaflet-tile {
+  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%) !important;
+}
+
+/* Dark-theme popup & controls */
+.leaflet-map-override .leaflet-popup-content-wrapper,
+.leaflet-map-override .leaflet-popup-tip {
+  background: #141418 !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6) !important;
+}
+
+.leaflet-map-override .leaflet-popup-close-button {
+  color: rgba(255, 255, 255, 0.6) !important;
+}
+
+.leaflet-map-override .leaflet-bar a {
+  background-color: rgba(14, 14, 18, 0.9) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.leaflet-map-override .leaflet-bar a:hover {
+  background-color: rgba(59, 130, 246, 0.3) !important;
 }
 
 /* Dark-theme attribution */
 .leaflet-control-attribution {
-  background: rgba(10, 10, 11, 0.6) !important;
-  color: rgba(255,255,255,0.3) !important;
+  background: rgba(10, 10, 11, 0.7) !important;
+  color: rgba(255,255,255,0.4) !important;
   font-size: 9px;
 }
 .leaflet-control-attribution a {
-  color: rgba(255,255,255,0.5) !important;
+  color: rgba(255,255,255,0.6) !important;
 }
 

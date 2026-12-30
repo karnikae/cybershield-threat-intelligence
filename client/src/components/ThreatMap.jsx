@@ -1,5 +1,5 @@
-import React from 'react';
-import { MapContainer, TileLayer, Popup, CircleMarker } from 'react-leaflet';
+import React, { useEffect, useState } from 'react';
+import { MapContainer, TileLayer, Popup, CircleMarker, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 
 delete L.Icon.Default.prototype._getIconUrl;
@@ -25,69 +25,134 @@ const DEMO_THREATS = [
     { _id: 'd7', type: 'Scan', severity: 'low', source_ip: '220.181.0.1', country: 'Brazil', lat: -14.23, lon: -51.93 },
 ];
 
+const CARTO_DARK_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+const OSM_FALLBACK_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+/**
+ * Ensure Leaflet recalculates dimensions after CSS transitions / container layout settle.
+ */
+function MapResizeController() {
+    const map = useMap();
+
+    useEffect(() => {
+        const t1 = setTimeout(() => map.invalidateSize(), 150);
+        const t2 = setTimeout(() => map.invalidateSize(), 600);
+        const onResize = () => map.invalidateSize();
+        window.addEventListener('resize', onResize);
+
+        return () => {
+            clearTimeout(t1);
+            clearTimeout(t2);
+            window.removeEventListener('resize', onResize);
+        };
+    }, [map]);
+
+    return null;
+}
+
 const ThreatMap = ({ threats = [] }) => {
-    const geoThreats = threats.filter((t) => Number.isFinite(t.lat) && Number.isFinite(t.lon) && (t.lat !== 0 || t.lon !== 0));
+    const [useFallbackTiles, setUseFallbackTiles] = useState(false);
+
+    const geoThreats = threats.filter(
+        (t) => Number.isFinite(Number(t.lat)) && Number.isFinite(Number(t.lon)) && (Number(t.lat) !== 0 || Number(t.lon) !== 0)
+    );
     const markers = geoThreats.length > 0 ? geoThreats : DEMO_THREATS;
 
     return (
-        <MapContainer
-            center={[20, 10]}
-            zoom={2}
-            minZoom={1}
-            scrollWheelZoom={false}
-            style={{ height: '500px', width: '100%', borderRadius: '2.2rem', background: '#0a0a0b' }}
-            className="leaflet-map-override"
-        >
-            <TileLayer
-                url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>'
-                maxZoom={20}
-            />
+        <div className="relative w-full h-[450px] md:h-[500px] rounded-[2.2rem] overflow-hidden bg-[#0a0a0b]">
+            <MapContainer
+                center={[20, 10]}
+                zoom={2}
+                minZoom={2}
+                maxZoom={18}
+                zoomControl={false}
+                scrollWheelZoom={false}
+                worldCopyJump={true}
+                maxBounds={[[-85, -180], [85, 180]]}
+                maxBoundsViscosity={0.85}
+                style={{ height: '100%', width: '100%', background: '#0b0f17' }}
+                className={`leaflet-map-override ${useFallbackTiles ? 'leaflet-osm-dark' : ''}`}
+            >
+                <MapResizeController />
+                <ZoomControl position="topright" />
 
-            {markers.map((t) => {
-                const color = SEVERITY_COLOR[t.severity] || '#3b82f6';
-                const radius = t.severity === 'high' ? 12 : t.severity === 'medium' ? 9 : 7;
+                <TileLayer
+                    url={useFallbackTiles ? OSM_FALLBACK_URL : CARTO_DARK_URL}
+                    attribution={
+                        useFallbackTiles
+                            ? '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
+                            : '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>'
+                    }
+                    maxZoom={19}
+                    eventHandlers={{
+                        tileerror: () => {
+                            if (!useFallbackTiles) setUseFallbackTiles(true);
+                        },
+                    }}
+                />
 
-                return (
-                    <CircleMarker
-                        key={t._id}
-                        center={[t.lat, t.lon]}
-                        radius={radius}
-                        pathOptions={{
-                            color,
-                            fillColor: color,
-                            fillOpacity: 0.85,
-                            weight: 2,
-                        }}
-                    >
-                        <Popup>
-                            <div style={{ minWidth: 160 }}>
-                                <div style={{ fontWeight: 900, fontSize: 13, marginBottom: 4 }}>
-                                    {t.type}
+                {markers.map((t) => {
+                    const color = SEVERITY_COLOR[t.severity] || '#3b82f6';
+                    const radius = t.severity === 'high' ? 12 : t.severity === 'medium' ? 9 : 7;
+
+                    return (
+                        <CircleMarker
+                            key={t._id}
+                            center={[Number(t.lat), Number(t.lon)]}
+                            radius={radius}
+                            pathOptions={{
+                                color,
+                                fillColor: color,
+                                fillOpacity: 0.85,
+                                weight: 2,
+                            }}
+                        >
+                            <Popup>
+                                <div style={{ minWidth: 170, color: '#f8fafc' }}>
+                                    <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 6, color: '#ffffff' }}>
+                                        {t.type}
+                                    </div>
+                                    <div style={{ fontSize: 11, color: '#cbd5e1', fontFamily: 'monospace', lineHeight: 1.7 }}>
+                                        <span
+                                            style={{
+                                                background: color,
+                                                color: '#ffffff',
+                                                borderRadius: 4,
+                                                padding: '2px 6px',
+                                                fontSize: 9,
+                                                fontWeight: 900,
+                                                textTransform: 'uppercase',
+                                                letterSpacing: 1,
+                                                marginRight: 6,
+                                            }}
+                                        >
+                                            {t.severity}
+                                        </span>
+                                        {t.country || 'Unknown'}
+                                        <br />
+                                        IP: {t.source_ip}
+                                    </div>
                                 </div>
-                                <div style={{ fontSize: 11, color: '#555', fontFamily: 'monospace', lineHeight: 1.7 }}>
-                                    <span style={{
-                                        background: color,
-                                        color: '#fff',
-                                        borderRadius: 4,
-                                        padding: '1px 6px',
-                                        fontSize: 9,
-                                        fontWeight: 900,
-                                        textTransform: 'uppercase',
-                                        letterSpacing: 1,
-                                        marginRight: 6,
-                                    }}>
-                                        {t.severity}
-                                    </span>
-                                    {t.country || 'Unknown'}<br />
-                                    IP: {t.source_ip}
-                                </div>
-                            </div>
-                        </Popup>
-                    </CircleMarker>
-                );
-            })}
-        </MapContainer>
+                            </Popup>
+                        </CircleMarker>
+                    );
+                })}
+            </MapContainer>
+
+            {/* Severity Legend */}
+            <div className="absolute bottom-4 left-4 z-[1000] px-4 py-2 rounded-2xl bg-[#0a0a0b]/85 backdrop-blur-md border border-white/10 flex items-center gap-4 text-[10px] font-bold uppercase tracking-wider text-white/70 pointer-events-none">
+                <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-danger" /> High
+                </span>
+                <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-accent" /> Medium
+                </span>
+                <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Low
+                </span>
+                <span className="text-white/40 hidden sm:inline">• {markers.length} nodes</span>
+            </div>
+        </div>
     );
 };
 

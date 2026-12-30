@@ -168,8 +168,8 @@ const AdminDashboard = () => {
             </div>
 
             <div className="grid grid-cols-1 xl:grid-cols-4 gap-8">
-                <div className="xl:col-span-3 p-1 rounded-[2.5rem] card-gradient overflow-hidden min-h-[500px] border border-white/5 group relative">
-                    <div className="absolute top-8 left-8 z-[1000] p-4 rounded-2xl bg-[#0a0a0b]/80 backdrop-blur-xl border border-white/10 shadow-2xl">
+                <div className="xl:col-span-3 p-1 rounded-[2.5rem] card-gradient overflow-hidden min-h-[450px] md:min-h-[500px] border border-white/5 group relative">
+                    <div className="absolute top-5 left-5 z-[1000] p-3.5 rounded-2xl bg-[#0a0a0b]/85 backdrop-blur-xl border border-white/10 shadow-2xl pointer-events-none">
                         <div className="flex items-center gap-3">
                             <Globe className="text-primary" />
                             <div>
