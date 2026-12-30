@@ -1,23 +1,31 @@
+
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const { rateLimit } = require('express-rate-limit');
 const dotenv = require('dotenv');
+
 const connectDB = require('./config/db');
 const threatRoutes = require('./routes/threatRoutes');
 const logRoutes = require('./routes/logRoutes');
 const vulnerabilityRoutes = require('./routes/vulnerabilityRoutes');
-
 const authRoutes = require('./routes/authRoutes');
 const { protect } = require('./middleware/authMiddleware');
 
-// Load environment variables
 dotenv.config();
 
-// Connect to Database
-connectDB();
+if (!process.env.JWT_SECRET) {
+    console.error('FATAL: JWT_SECRET environment variable is not defined');
+    process.exit(1);
+}
 
 const app = express();
+app.set('trust proxy', 1);
 
-// Middleware
+// Security headers
+app.use(helmet());
+
+// CORS configuration
 const allowedOrigins = [
     'http://localhost:5173',
     'https://cybershield-threat-intelligence-henna.vercel.app',
@@ -26,29 +34,85 @@ const allowedOrigins = [
         : []),
 ];
 
+const allowedOriginSet = new Set(allowedOrigins.filter(Boolean));
+
 const corsOptions = {
-    origin: [...new Set(allowedOrigins)],
+    origin: (origin, callback) => {
+        if (!origin || allowedOriginSet.has(origin.replace(/\/+$/, ''))) {
+            return callback(null, true);
+        }
+
+        return callback(new Error('Origin not allowed by CORS'));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
 };
 
 app.use(cors(corsOptions));
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
+
+// Rate limit authentication endpoints
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 50,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        message: 'Too many authentication attempts. Please try again later.',
+    },
+});
 
 // Routes
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/threats', protect, threatRoutes);
 app.use('/api/logs', protect, logRoutes);
 app.use('/api/vulnerabilities', protect, vulnerabilityRoutes);
 
-// Test Route
+// Health & Root Routes
 app.get('/', (req, res) => {
     res.send('Cybersecurity Threat Intelligence System API is running...');
 });
 
+app.get('/api/health', (req, res) => {
+    res.json({ status: 'ok', service: 'cybershield-api' });
+});
+
+// 404 Handler
+app.use((req, res) => {
+    res.status(404).json({ message: 'API route not found' });
+});
+
+// Global Error Handler
+app.use((err, req, res, _next) => {
+    if (err.message === 'Origin not allowed by CORS') {
+        return res.status(403).json({
+            message: 'CORS policy: Origin not allowed',
+        });
+    }
+
+    if (err.type === 'entity.parse.failed') {
+        return res.status(400).json({
+            message: 'Invalid JSON request body',
+        });
+    }
+
+    console.error('[SERVER ERROR]', err.message);
+
+    return res.status(500).json({
+        message: 'Internal server error',
+    });
+});
+
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+connectDB()
+    .then(() => {
+        app.listen(PORT, () => {
+            console.log(`Server running on port ${PORT}`);
+        });
+    })
+    .catch((err) => {
+        console.error(`MongoDB connection error: ${err.message}`);
+        process.exit(1);
+    });

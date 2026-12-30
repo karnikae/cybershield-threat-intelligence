@@ -1,28 +1,45 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { login } from '../api';
-import { ShieldAlert, Mail, Lock, LogIn } from 'lucide-react';
+import { ShieldAlert, Mail, Lock, LogIn, Loader2 } from 'lucide-react';
 
 const Login = () => {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
+    const [loading, setLoading] = useState(false);
     const navigate = useNavigate();
+
+    useEffect(() => {
+        const token = localStorage.getItem('token');
+        const role = localStorage.getItem('role');
+        if (token) {
+            navigate(role === 'admin' ? '/admin' : '/user', { replace: true });
+        }
+    }, [navigate]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        setError('');
+
+        const trimmedEmail = email.trim();
+        if (!trimmedEmail || !password) {
+            setError('Please enter both email and password.');
+            return;
+        }
+
+        setLoading(true);
         try {
-            const { data } = await login({ email, password });
+            const { data } = await login({ email: trimmedEmail, password });
             localStorage.setItem('token', data.token);
             localStorage.setItem('role', data.role);
             localStorage.setItem('email', data.email);
-            if (data.role === 'admin') {
-                navigate('/admin');
-            } else {
-                navigate('/user');
-            }
+            localStorage.setItem('name', data.name || '');
+            navigate(data.role === 'admin' ? '/admin' : '/user', { replace: true });
         } catch (err) {
-            setError(err.response?.data?.message || 'Login failed');
+            setError(err.userMessage || err.response?.data?.message || 'Login failed. Please check your credentials.');
+        } finally {
+            setLoading(false);
         }
     };
 
@@ -50,12 +67,13 @@ const Login = () => {
                         <label className="text-xs font-bold text-white/40 uppercase ml-4">Credential Email</label>
                         <div className="relative">
                             <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
-                            <input 
-                                type="email" 
+                            <input
+                                type="email"
                                 required
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
-                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all"
+                                disabled={loading}
+                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all disabled:opacity-50"
                                 placeholder="analyst@cybershield.com"
                             />
                         </div>
@@ -65,23 +83,25 @@ const Login = () => {
                         <label className="text-xs font-bold text-white/40 uppercase ml-4">Access Secret</label>
                         <div className="relative">
                             <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
-                            <input 
-                                type="password" 
+                            <input
+                                type="password"
                                 required
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all"
+                                disabled={loading}
+                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all disabled:opacity-50"
                                 placeholder="••••••••"
                             />
                         </div>
                     </div>
 
-                    <button 
-                        type="submit" 
-                        className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-2xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                    <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-2xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
                     >
-                        <LogIn size={20} />
-                        ESTABLISH CONNECTION
+                        {loading ? <Loader2 size={20} className="animate-spin" /> : <LogIn size={20} />}
+                        {loading ? 'AUTHENTICATING...' : 'ESTABLISH CONNECTION'}
                     </button>
                 </form>
 

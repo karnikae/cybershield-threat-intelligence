@@ -1,65 +1,110 @@
-const Threat = require('../models/Threat');
+const net = require('net');
+const mongoose = require('mongoose');
 const axios = require('axios');
+const Threat = require('../models/Threat');
+const { recordActivity } = require('../utils/activityLogger');
+
+const VALID_SEVERITIES = new Set(['low', 'medium', 'high']);
+
+function isPrivateOrReservedIP(ip) {
+    if (net.isIPv4(ip)) {
+        const parts = ip.split('.').map(Number);
+        const [a, b] = parts;
+        return (
+            a === 10 ||
+            a === 127 ||
+            a === 0 ||
+            (a === 169 && b === 254) ||
+            (a === 172 && b >= 16 && b <= 31) ||
+            (a === 192 && b === 168)
+        );
+    }
+    return ip === '::1' || ip.startsWith('fe80:') || ip.startsWith('fc') || ip.startsWith('fd');
+}
 
 // @desc    Add a new threat
-// @route   POST /api/addThreat
+// @route   POST /api/threats | POST /api/threats/addThreat
 exports.addThreat = async (req, res) => {
     try {
-        const { type, severity, source_ip } = req.body;
+        const type = typeof req.body?.type === 'string' ? req.body.type.trim() : '';
+        const severity = typeof req.body?.severity === 'string' ? req.body.severity.trim().toLowerCase() : '';
+        const source_ip = typeof req.body?.source_ip === 'string' ? req.body.source_ip.trim() : '';
 
-        // Fetch location data
-        let geo = { lat: 0, lon: 0, country: 'Unknown' };
-        try {
-            const geoRes = await axios.get(`http://ip-api.com/json/${source_ip}`);
-            if (geoRes.data.status === 'success') {
-                geo = { lat: geoRes.data.lat, lon: geoRes.data.lon, country: geoRes.data.country };
+        if (!type) {
+            return res.status(400).json({ message: 'Threat type is required' });
+        }
+        if (!VALID_SEVERITIES.has(severity)) {
+            return res.status(400).json({ message: 'Severity must be low, medium, or high' });
+        }
+        if (!net.isIP(source_ip)) {
+            return res.status(400).json({ message: 'Please provide a valid IPv4 or IPv6 address' });
+        }
+
+        let geo = { lat: 0, lon: 0, country: isPrivateOrReservedIP(source_ip) ? 'Internal Network' : 'Unknown' };
+        if (!isPrivateOrReservedIP(source_ip)) {
+            try {
+                const geoRes = await axios.get(`http://ip-api.com/json/${encodeURIComponent(source_ip)}`, {
+                    timeout: 2000,
+                });
+                if (geoRes.data && geoRes.data.status === 'success') {
+                    geo = {
+                        lat: geoRes.data.lat,
+                        lon: geoRes.data.lon,
+                        country: geoRes.data.country || 'Unknown',
+                    };
+                }
+            } catch (err) {
+                console.error('GeoIP fetch failed:', err.message);
             }
-        } catch (err) {
-            console.error('GeoIP fetch failed:', err.message);
         }
 
-        // Check if the same IP appears more than 3 times
         const ipCount = await Threat.countDocuments({ source_ip });
-        
-        let finalSeverity = severity;
-        if (ipCount >= 3) {
-            finalSeverity = 'high';
-        }
+        const finalSeverity = ipCount >= 3 ? 'high' : severity;
 
-        const newThreat = new Threat({
+        const newThreat = await Threat.create({
             type,
             severity: finalSeverity,
             source_ip,
             ...geo,
-            userId: req.user?._id
+            userId: req.user?._id,
         });
 
-        await newThreat.save();
-        res.status(201).json({ message: 'Threat stored successfully', data: newThreat });
+        await recordActivity({
+            activity: `Threat logged: ${type} (${finalSeverity}) from ${source_ip}`,
+            status: 'LOGGED',
+            actor: req.user?.email || 'system',
+            level: finalSeverity === 'high' ? 'critical' : 'warning',
+            userId: req.user?._id,
+        });
+
+        return res.status(201).json({ message: 'Threat stored successfully', data: newThreat });
     } catch (err) {
-        res.status(500).json({ message: 'Server error', error: err.message });
+        console.error('[THREAT ERROR] addThreat:', err.message);
+        return res.status(500).json({ message: 'Server error while storing threat' });
     }
 };
 
 // @desc    Get all threats
-// @route   GET /api/getThreats
+// @route   GET /api/threats | GET /api/threats/getThreats
 exports.getThreats = async (req, res) => {
     try {
-        const threats = await Threat.find();
-        res.status(200).json(threats);
+        const threats = await Threat.find().sort({ timestamp: -1 });
+        return res.status(200).json(threats);
     } catch (err) {
-        res.status(500).json({ message: 'Server error', error: err.message });
+        console.error('[THREAT ERROR] getThreats:', err.message);
+        return res.status(500).json({ message: 'Server error while loading threats' });
     }
 };
 
-// @desc    Get high risk (high severity) threats
-// @route   GET /api/highRisk
+// @desc    Get high risk threats
+// @route   GET /api/threats/highRisk
 exports.getHighRiskThreats = async (req, res) => {
     try {
-        const highRiskThreats = await Threat.find({ severity: 'high' });
-        res.status(200).json(highRiskThreats);
+        const highRiskThreats = await Threat.find({ severity: 'high' }).sort({ timestamp: -1 });
+        return res.status(200).json(highRiskThreats);
     } catch (err) {
-        res.status(500).json({ message: 'Server error', error: err.message });
+        console.error('[THREAT ERROR] getHighRiskThreats:', err.message);
+        return res.status(500).json({ message: 'Server error while loading high-risk threats' });
     }
 };
 
@@ -70,36 +115,35 @@ exports.getPredictions = async (req, res) => {
         const threats = await Threat.find();
         const predictions = [];
 
-        // Frequency analysis
         const ipFreq = {};
-        threats.forEach(t => {
+        threats.forEach((t) => {
             ipFreq[t.source_ip] = (ipFreq[t.source_ip] || 0) + 1;
         });
 
-        Object.keys(ipFreq).forEach(ip => {
+        Object.keys(ipFreq).forEach((ip) => {
             if (ipFreq[ip] > 3) {
                 predictions.push({
                     type: 'Possible Attack',
                     target: ip,
                     reason: `IP ${ip} has repeated ${ipFreq[ip]} times.`,
-                    level: 'High'
+                    level: 'High',
                 });
             }
         });
 
-        // Severity alerts
-        const highRisk = threats.filter(t => t.severity === 'high');
+        const highRisk = threats.filter((t) => t.severity === 'high' && t.status !== 'resolved');
         if (highRisk.length > 0) {
             predictions.push({
                 type: 'System Alert',
                 reason: `${highRisk.length} high-severity threats active.`,
-                level: 'Critical'
+                level: 'Critical',
             });
         }
 
-        res.status(200).json(predictions);
+        return res.status(200).json(predictions);
     } catch (err) {
-        res.status(500).json({ message: 'Server error', error: err.message });
+        console.error('[THREAT ERROR] getPredictions:', err.message);
+        return res.status(500).json({ message: 'Server error while computing predictions' });
     }
 };
 
@@ -108,24 +152,25 @@ exports.getPredictions = async (req, res) => {
 exports.getRiskScore = async (req, res) => {
     try {
         const threats = await Threat.find();
-        const total = threats.length;
-        if (total === 0) return res.json({ score: 0, level: 'Low', message: 'No threats detected' });
+        const activeThreats = threats.filter((t) => t.status !== 'resolved');
+        if (activeThreats.length === 0) {
+            return res.json({ score: 0, level: 'Low', message: 'No active threats detected' });
+        }
 
-        const highCount = threats.filter(t => t.severity === 'high').length;
-        
-        // Logic: score jumps for high severity + frequency
-        let baseScore = (highCount * 12);
-        
-        // Add frequency weight
+        const highCount = activeThreats.filter((t) => t.severity === 'high').length;
+        let baseScore = highCount * 12;
+
         const ipFreq = {};
-        threats.forEach(t => { ipFreq[t.source_ip] = (ipFreq[t.source_ip] || 0) + 1; });
-        const repeatingIps = Object.values(ipFreq).filter(v => v > 2).length;
-        baseScore += (repeatingIps * 15);
+        activeThreats.forEach((t) => {
+            ipFreq[t.source_ip] = (ipFreq[t.source_ip] || 0) + 1;
+        });
+        const repeatingIps = Object.values(ipFreq).filter((v) => v > 2).length;
+        baseScore += repeatingIps * 15;
 
         const score = Math.min(baseScore, 100);
         let level = 'Low';
         let message = 'System Secure';
-        
+
         if (score > 70) {
             level = 'High';
             message = 'Possible Critical Intrusion Detected';
@@ -134,9 +179,10 @@ exports.getRiskScore = async (req, res) => {
             message = 'Heightened Alert Level';
         }
 
-        res.status(200).json({ score, level, message });
+        return res.status(200).json({ score, level, message });
     } catch (err) {
-        res.status(500).json({ message: 'Server error', error: err.message });
+        console.error('[THREAT ERROR] getRiskScore:', err.message);
+        return res.status(500).json({ message: 'Server error while computing risk score' });
     }
 };
 
@@ -144,12 +190,13 @@ exports.getRiskScore = async (req, res) => {
 // @route   GET /api/threats/recommendations
 exports.getRecommendations = async (req, res) => {
     try {
-        const threats = await Threat.find();
+        const threats = await Threat.find({ status: { $ne: 'resolved' } });
         const recommendations = [];
 
-        // Rule 1: Repeated IPs → Block
         const ipFreq = {};
-        threats.forEach(t => { ipFreq[t.source_ip] = (ipFreq[t.source_ip] || 0) + 1; });
+        threats.forEach((t) => {
+            ipFreq[t.source_ip] = (ipFreq[t.source_ip] || 0) + 1;
+        });
         Object.entries(ipFreq).forEach(([ip, count]) => {
             if (count >= 3) {
                 recommendations.push({
@@ -157,14 +204,14 @@ exports.getRecommendations = async (req, res) => {
                     priority: 'critical',
                     icon: 'ban',
                     title: `Block IP: ${ip}`,
-                    description: `This IP has triggered ${count} incursions. Immediate blacklisting recommended.`,
-                    action: 'Block in Firewall'
+                    description: `This IP has triggered ${count} active incursions. Immediate simulated blacklisting recommended.`,
+                    action: 'Block in Firewall',
+                    ip,
                 });
             }
         });
 
-        // Rule 2: High severity threats → Firewall
-        const highCount = threats.filter(t => t.severity === 'high').length;
+        const highCount = threats.filter((t) => t.severity === 'high').length;
         if (highCount > 0) {
             recommendations.push({
                 id: 'firewall',
@@ -172,12 +219,11 @@ exports.getRecommendations = async (req, res) => {
                 icon: 'shield',
                 title: 'Strengthen Firewall Rules',
                 description: `${highCount} high-severity threats detected. Tighten ingress/egress filtering rules immediately.`,
-                action: 'Review Firewall Config'
+                action: 'Review Firewall Config',
             });
         }
 
-        // Rule 3: DDoS type → Rate limiting
-        const ddosCount = threats.filter(t => t.type === 'DDoS').length;
+        const ddosCount = threats.filter((t) => t.type.toLowerCase().includes('ddos')).length;
         if (ddosCount > 0) {
             recommendations.push({
                 id: 'rate-limit',
@@ -185,12 +231,11 @@ exports.getRecommendations = async (req, res) => {
                 icon: 'activity',
                 title: 'Implement Rate Limiting',
                 description: `${ddosCount} DDoS attempts detected. Deploy rate-limiting and traffic scrubbing.`,
-                action: 'Enable Rate Limiting'
+                action: 'Enable Rate Limiting',
             });
         }
 
-        // Rule 4: Phishing → User training
-        const phishCount = threats.filter(t => t.type === 'Phishing').length;
+        const phishCount = threats.filter((t) => t.type.toLowerCase().includes('phish')).length;
         if (phishCount > 0) {
             recommendations.push({
                 id: 'phishing-training',
@@ -198,23 +243,23 @@ exports.getRecommendations = async (req, res) => {
                 icon: 'users',
                 title: 'Conduct Security Awareness Training',
                 description: `${phishCount} phishing attempts logged. Train staff to identify social engineering attacks.`,
-                action: 'Schedule Training'
+                action: 'Schedule Training',
             });
         }
 
-        // Rule 5: General system update
         recommendations.push({
             id: 'update-system',
             priority: 'low',
             icon: 'refresh',
             title: 'Run System Patch Cycle',
             description: 'Ensure all OS and software packages are up to date to close known vulnerability windows.',
-            action: 'Run Updates'
+            action: 'Run Updates',
         });
 
-        res.status(200).json(recommendations);
+        return res.status(200).json(recommendations);
     } catch (err) {
-        res.status(500).json({ message: 'Server error', error: err.message });
+        console.error('[THREAT ERROR] getRecommendations:', err.message);
+        return res.status(500).json({ message: 'Server error while generating recommendations' });
     }
 };
 
@@ -222,88 +267,138 @@ exports.getRecommendations = async (req, res) => {
 // @route   POST /api/threats/chatbot
 exports.getChatbotResponse = async (req, res) => {
     try {
-        const { message } = req.body;
-        const q = message.toLowerCase();
+        const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+        if (!rawMessage) {
+            return res.status(400).json({ message: 'Message cannot be empty' });
+        }
+
+        const q = rawMessage.toLowerCase();
         const threats = await Threat.find();
-        const highCount = threats.filter(t => t.severity === 'high').length;
+        const activeThreats = threats.filter((t) => t.status !== 'resolved');
+        const highCount = activeThreats.filter((t) => t.severity === 'high').length;
         const ipFreq = {};
-        threats.forEach(t => { ipFreq[t.source_ip] = (ipFreq[t.source_ip] || 0) + 1; });
-        const repeatingIps = Object.keys(ipFreq).filter(ip => ipFreq[ip] >= 3);
+        activeThreats.forEach((t) => {
+            ipFreq[t.source_ip] = (ipFreq[t.source_ip] || 0) + 1;
+        });
+        const repeatingIps = Object.keys(ipFreq).filter((ip) => ipFreq[ip] >= 3);
         const isHighRisk = highCount > 2 || repeatingIps.length > 0;
 
         let reply = '';
-
         if (q.includes('safe') || q.includes('status') || q.includes('system')) {
             reply = isHighRisk
-                ? `🚨 System Status: CRITICAL. ${highCount} high-severity threats active. Immediate intervention required.`
-                : `✅ System Status: SECURE. No critical threats detected. All systems nominal.`;
+                ? `🚨 System Status: CRITICAL. ${highCount} active high-severity threats detected. Immediate intervention recommended.`
+                : `✅ System Status: SECURE. ${activeThreats.length} active threats monitored; no critical anomalies.`;
         } else if (q.includes('ip') || q.includes('block') || q.includes('address')) {
             reply = repeatingIps.length > 0
-                ? `⚠️ Suspicious IPs detected: ${repeatingIps.slice(0, 3).join(', ')}. Recommend immediate blacklisting.`
-                : `✅ No suspicious IP patterns detected in current dataset.`;
+                ? `⚠️ Suspicious repeating IPs detected: ${repeatingIps.slice(0, 5).join(', ')}. Recommend simulated blacklisting.`
+                : `✅ No suspicious repeating IP patterns detected in active threats.`;
         } else if (q.includes('ddos') || q.includes('attack') || q.includes('threat')) {
-            const ddos = threats.filter(t => t.type === 'DDoS').length;
-            reply = `📊 Threat Breakdown — DDoS: ${ddos}, High Severity: ${highCount}, Total Logged: ${threats.length}.`;
+            const ddos = activeThreats.filter((t) => t.type.toLowerCase().includes('ddos')).length;
+            reply = `📊 Threat Breakdown — Active DDoS: ${ddos}, Active High Severity: ${highCount}, Total Logged: ${threats.length}.`;
         } else if (q.includes('recommend') || q.includes('do') || q.includes('action') || q.includes('fix')) {
-            if (isHighRisk) {
-                reply = `🛡️ Recommended Actions:\n1. Block flagged IPs immediately\n2. Strengthen firewall rules\n3. Enable rate limiting\n4. Review access logs\n5. Alert security team`;
-            } else {
-                reply = `✅ System looks good. Recommended Routine:\n1. Run system updates\n2. Review access logs weekly\n3. Conduct security audits\n4. Keep threat monitoring active`;
-            }
+            reply = isHighRisk
+                ? `🛡️ Recommended Actions:\n1. Flag/block repeating IPs\n2. Tighten firewall rules\n3. Enable rate limiting\n4. Audit activity logs\n5. Patch reported vulnerabilities`
+                : `✅ System looks stable. Recommended Routine:\n1. Run system updates\n2. Review activity logs weekly\n3. Audit vulnerability reports\n4. Keep monitoring active`;
         } else if (q.includes('hello') || q.includes('hi') || q.includes('hey')) {
-            reply = `👋 CyberShield AI online. I monitor your threat landscape in real-time. Ask me about system safety, threats, IPs, or recommendations.`;
+            reply = `👋 CyberShield AI online. Ask me about system safety, active threats, suspicious IPs, or security recommendations.`;
         } else if (q.includes('total') || q.includes('count') || q.includes('how many')) {
-            reply = `📈 Total threats logged: ${threats.length}. High: ${highCount}, repeating IPs: ${repeatingIps.length}.`;
+            reply = `📈 Total threats logged: ${threats.length} (${activeThreats.length} active, ${highCount} high-severity, ${repeatingIps.length} repeating IPs).`;
         } else {
-            reply = `🤖 I can help with: system status, threat analysis, IP blocking, recommendations. Try asking "Is my system safe?" or "What should I do?".`;
+            reply = `🤖 I can help with system status, threat breakdowns, suspicious IPs, and recommendations. Try asking "Is my system safe?" or "Any suspicious IPs?".`;
         }
 
-        res.json({ reply });
+        return res.json({ reply });
     } catch (err) {
-        res.status(500).json({ reply: 'Error processing request. Backend may be unreachable.' });
+        console.error('[THREAT ERROR] chatbot:', err.message);
+        return res.status(500).json({ message: 'Unable to analyze threat data right now' });
     }
 };
 
-// @desc    Delete a threat
+// @desc    Delete a threat (Admin only)
 // @route   DELETE /api/threats/:id
 exports.deleteThreat = async (req, res) => {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({ message: 'Invalid threat ID' });
+    }
     try {
         const threat = await Threat.findById(req.params.id);
-        if (threat) {
-            await threat.deleteOne();
-            res.json({ message: 'Threat removed' });
-        } else {
-            res.status(404).json({ message: 'Threat not found' });
+        if (!threat) {
+            return res.status(404).json({ message: 'Threat not found' });
         }
+
+        await threat.deleteOne();
+        await recordActivity({
+            activity: `Threat erased: ${threat.type} (${threat.source_ip})`,
+            status: 'DELETED',
+            actor: req.user?.email || 'admin',
+            level: 'warning',
+            userId: req.user?._id,
+        });
+
+        return res.json({ message: 'Threat removed' });
     } catch (err) {
-        res.status(500).json({ message: 'Server error', error: err.message });
+        console.error('[THREAT ERROR] deleteThreat:', err.message);
+        return res.status(500).json({ message: 'Server error while removing threat' });
     }
 };
 
-// @desc    Mark a threat as resolved
-// @route   PUT /api/threats/:id
+// @desc    Mark a threat as resolved (Admin only)
+// @route   PUT /api/threats/:id/resolve
 exports.resolveThreat = async (req, res) => {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({ message: 'Invalid threat ID' });
+    }
     try {
         const threat = await Threat.findById(req.params.id);
-        if (threat) {
-            threat.status = 'resolved';
-            await threat.save();
-            res.json({ message: 'Threat marked as resolved', data: threat });
-        } else {
-            res.status(404).json({ message: 'Threat not found' });
+        if (!threat) {
+            return res.status(404).json({ message: 'Threat not found' });
         }
+
+        threat.status = 'resolved';
+        await threat.save();
+
+        await recordActivity({
+            activity: `Threat resolved: ${threat.type} (${threat.source_ip})`,
+            status: 'RESOLVED',
+            actor: req.user?.email || 'admin',
+            level: 'info',
+            userId: req.user?._id,
+        });
+
+        return res.json({ message: 'Threat marked as resolved', data: threat });
     } catch (err) {
-        res.status(500).json({ message: 'Server error', error: err.message });
+        console.error('[THREAT ERROR] resolveThreat:', err.message);
+        return res.status(500).json({ message: 'Server error while resolving threat' });
     }
 };
 
-// @desc    Block an IP address
+// @desc    Safely simulate blocking an IP address (Admin only)
 // @route   POST /api/threats/block-ip
 exports.blockIp = async (req, res) => {
     try {
-        const { ip } = req.body;
-        res.json({ message: `IP ${ip} has been blocked successfully.` });
+        const ip = typeof req.body?.ip === 'string' ? req.body.ip.trim() : '';
+        if (!net.isIP(ip)) {
+            return res.status(400).json({ message: 'Please provide a valid IP address to block' });
+        }
+
+        // Safely simulate blocking in platform records without altering host OS firewall
+        await Threat.updateMany({ source_ip: ip, status: 'active' }, { $set: { status: 'resolved' } });
+
+        await recordActivity({
+            activity: `Simulated firewall block applied for IP ${ip}`,
+            status: 'BLOCKED_SIMULATED',
+            actor: req.user?.email || 'admin',
+            level: 'warning',
+            userId: req.user?._id,
+        });
+
+        return res.json({
+            message: `Simulated block recorded for IP ${ip} and active threats marked resolved.`,
+            ip,
+            simulated: true,
+        });
     } catch (err) {
-        res.status(500).json({ message: 'Server error', error: err.message });
+        console.error('[THREAT ERROR] blockIp:', err.message);
+        return res.status(500).json({ message: 'Server error while processing IP block' });
     }
 };

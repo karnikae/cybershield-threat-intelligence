@@ -8,6 +8,8 @@ import Recommendations from './pages/Recommendations';
 import Chatbot from './pages/Chatbot';
 import AdminDashboard from './pages/AdminDashboard';
 import UserDashboard from './pages/UserDashboard';
+import Insights from './pages/Insights';
+import ActivityLogs from './pages/ActivityLogs';
 import Login from './pages/Login';
 import Register from './pages/Register';
 
@@ -17,8 +19,6 @@ const ProtectedRoute = ({ children }) => {
   if (!token) return <Navigate to="/login" replace />;
   return children;
 };
-
-import Insights from './pages/Insights';
 
 // Admin Route — requires admin role
 const AdminRoute = ({ children }) => {
@@ -40,11 +40,18 @@ const Layout = ({ children }) => {
   return (
     <div className="flex min-h-screen bg-background text-white selection:bg-primary/30">
       {token && !isAuthPage && <Navbar />}
-      <div className={`flex-1 ${token && !isAuthPage ? 'ml-20 md:ml-64' : ''} p-4 md:p-8 overflow-y-auto`}>
+      <div className={`flex-1 min-w-0 ${token && !isAuthPage ? 'ml-20 md:ml-64' : ''} p-4 md:p-8 overflow-y-auto`}>
         {children}
       </div>
     </div>
   );
+};
+
+// Helper to handle root redirection based on role
+const RootRedirect = () => {
+  const role = localStorage.getItem('role');
+  if (role === 'admin') return <Navigate to="/admin" replace />;
+  return <Navigate to="/user" replace />;
 };
 
 function App() {
@@ -62,18 +69,18 @@ function App() {
               <RootRedirect />
             </ProtectedRoute>
           } />
-          
+
           <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
           <Route path="/user" element={<ProtectedRoute><UserDashboard /></ProtectedRoute>} />
           <Route path="/threats" element={<ProtectedRoute><ThreatList /></ProtectedRoute>} />
           <Route path="/insights" element={<ProtectedRoute><Insights /></ProtectedRoute>} />
-          
+          <Route path="/vulnerabilities" element={<ProtectedRoute><VulnerabilityReport /></ProtectedRoute>} />
+          <Route path="/logs" element={<ProtectedRoute><ActivityLogs /></ProtectedRoute>} />
+          <Route path="/chatbot" element={<ProtectedRoute><Chatbot /></ProtectedRoute>} />
+
           {/* Admin-only Features */}
-          <Route path="/vulnerabilities" element={<AdminRoute><VulnerabilityReport /></AdminRoute>} />
           <Route path="/predictions" element={<AdminRoute><Predictions /></AdminRoute>} />
           <Route path="/recommendations" element={<AdminRoute><Recommendations /></AdminRoute>} />
-          
-          <Route path="/chatbot" element={<ProtectedRoute><Chatbot /></ProtectedRoute>} />
 
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -82,12 +89,5 @@ function App() {
     </Router>
   );
 }
-
-// Helper to handle root redirection based on role
-const RootRedirect = () => {
-  const role = localStorage.getItem('role');
-  if (role === 'admin') return <Navigate to="/admin" replace />;
-  return <Navigate to="/user" replace />;
-};
 
 export default App;

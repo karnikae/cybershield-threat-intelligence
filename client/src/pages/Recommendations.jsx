@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { getRecommendations } from '../api';
+import React, { useState, useEffect, useCallback } from 'react';
+import { getRecommendations, blockIp, addLog } from '../api';
 import { ShieldCheck, Ban, Activity, Users, RefreshCw, AlertTriangle, Crown } from 'lucide-react';
 
 const iconMap = {
@@ -13,55 +13,78 @@ const iconMap = {
 const priorityConfig = {
     critical: {
         border: 'border-l-danger',
+        btnBorder: 'border-danger',
         bg: 'bg-danger/5',
         badge: 'bg-danger/20 text-danger',
         icon: 'bg-danger/20 text-danger',
-        dot: 'bg-danger',
     },
     high: {
         border: 'border-l-orange-500',
+        btnBorder: 'border-orange-500',
         bg: 'bg-orange-500/5',
         badge: 'bg-orange-500/20 text-orange-400',
         icon: 'bg-orange-500/20 text-orange-400',
-        dot: 'bg-orange-500',
     },
     medium: {
         border: 'border-l-accent',
+        btnBorder: 'border-accent',
         bg: 'bg-accent/5',
         badge: 'bg-accent/20 text-accent',
         icon: 'bg-accent/20 text-accent',
-        dot: 'bg-accent',
     },
     low: {
         border: 'border-l-emerald-500',
+        btnBorder: 'border-emerald-500',
         bg: 'bg-emerald-500/5',
         badge: 'bg-emerald-500/20 text-emerald-400',
         icon: 'bg-emerald-500/20 text-emerald-400',
-        dot: 'bg-emerald-500',
     },
 };
 
 const Recommendations = () => {
     const [recs, setRecs] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [notice, setNotice] = useState('');
     const [dismissed, setDismissed] = useState([]);
-    const role = localStorage.getItem('role') || 'analyst';
+    const role = localStorage.getItem('role') || 'user';
 
-    useEffect(() => {
-        const load = async () => {
-            try {
-                const res = await getRecommendations();
-                setRecs(res.data);
-            } catch (err) {
-                console.error(err);
-            } finally {
-                setLoading(false);
-            }
-        };
-        load();
+    const load = useCallback(async () => {
+        setError('');
+        try {
+            const res = await getRecommendations();
+            setRecs(res.data || []);
+        } catch (err) {
+            setError(err.userMessage || 'Unable to load security recommendations.');
+        } finally {
+            setLoading(false);
+        }
     }, []);
 
-    const visible = recs.filter(r => !dismissed.includes(r.id));
+    useEffect(() => {
+        load();
+    }, [load]);
+
+    const handleAction = async (rec) => {
+        if (role !== 'admin') {
+            setError(`Admin approval required to execute: "${rec.action}"`);
+            return;
+        }
+        try {
+            if (rec.ip) {
+                await blockIp(rec.ip);
+            } else {
+                await addLog({ activity: `Executed recommendation: ${rec.title}`, status: 'EXECUTED', level: 'info' });
+            }
+            setNotice(`Action "${rec.action}" recorded.`);
+            setTimeout(() => setNotice(''), 3500);
+            setDismissed((prev) => [...prev, rec.id]);
+        } catch (err) {
+            setError(err.userMessage || 'Failed to apply recommendation.');
+        }
+    };
+
+    const visible = recs.filter((r) => !dismissed.includes(r.id));
 
     return (
         <div className="space-y-8 animate-in fade-in duration-500">
@@ -78,33 +101,41 @@ const Recommendations = () => {
                     </p>
                 </div>
 
-                {/* Role Badge */}
                 <div className={`flex items-center gap-2 px-4 py-2.5 rounded-full border text-xs font-black uppercase tracking-wider ${
-                    role === 'admin' 
-                        ? 'bg-primary/10 border-primary/20 text-primary' 
+                    role === 'admin'
+                        ? 'bg-primary/10 border-primary/20 text-primary'
                         : 'bg-white/5 border-white/10 text-white/40'
                 }`}>
                     {role === 'admin' ? <Crown size={14} /> : <ShieldCheck size={14} />}
-                    {role === 'admin' ? 'Admin View — Full Access' : 'Analyst View — Read Only'}
+                    {role === 'admin' ? 'Admin View — Full Access' : 'User View — Read Only'}
                 </div>
             </header>
 
-            {/* Admin vs Analyst Notice */}
+            {error && (
+                <div className="p-4 rounded-2xl bg-danger/10 border border-danger/20 text-danger text-sm font-semibold">
+                    {error}
+                </div>
+            )}
+
+            {notice && (
+                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm font-semibold">
+                    {notice}
+                </div>
+            )}
+
             {role !== 'admin' && (
                 <div className="p-5 rounded-2xl bg-accent/10 border border-accent/20 flex items-center gap-4">
                     <AlertTriangle size={20} className="text-accent flex-shrink-0" />
                     <p className="text-sm text-white/70">
-                        You are viewing as <span className="font-bold text-accent">Analyst</span>. 
-                        Action buttons are visible but require Admin approval to execute.
+                        Action buttons require <span className="font-bold text-accent">Admin</span> privileges to execute.
                     </p>
                 </div>
             )}
 
-            {/* Stats summary */}
             {!loading && (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    {['critical', 'high', 'medium', 'low'].map(p => {
-                        const count = recs.filter(r => r.priority === p).length;
+                    {['critical', 'high', 'medium', 'low'].map((p) => {
+                        const count = recs.filter((r) => r.priority === p).length;
                         const cfg = priorityConfig[p];
                         return (
                             <div key={p} className={`p-5 rounded-2xl card-gradient border-l-4 ${cfg.border} ${cfg.bg}`}>
@@ -116,7 +147,6 @@ const Recommendations = () => {
                 </div>
             )}
 
-            {/* Recommendations Cards */}
             {loading ? (
                 <div className="flex items-center justify-center py-20 text-white/30 animate-pulse gap-3">
                     <RefreshCw className="animate-spin" />
@@ -134,15 +164,15 @@ const Recommendations = () => {
                         </div>
                     ) : (
                         visible.map((rec, i) => {
-                            const cfg = priorityConfig[rec.priority];
+                            const cfg = priorityConfig[rec.priority] || priorityConfig.low;
                             const IconComp = iconMap[rec.icon] || ShieldCheck;
                             return (
                                 <div
                                     key={rec.id}
-                                    className={`p-6 rounded-[1.5rem] card-gradient border-l-4 ${cfg.border} ${cfg.bg} hover:scale-[1.01] transition-all duration-300 animate-in slide-in-from-left`}
+                                    className={`p-6 rounded-[1.5rem] card-gradient border-l-4 ${cfg.border} ${cfg.bg} hover:scale-[1.01] transition-all duration-300`}
                                     style={{ animationDelay: `${i * 80}ms` }}
                                 >
-                                    <div className="flex items-start justify-between gap-4">
+                                    <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
                                         <div className="flex items-start gap-4 flex-1">
                                             <div className={`p-3 rounded-2xl flex-shrink-0 ${cfg.icon}`}>
                                                 <IconComp size={20} />
@@ -160,21 +190,16 @@ const Recommendations = () => {
 
                                         <div className="flex items-center gap-2 flex-shrink-0">
                                             <button
-                                                className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all hover:scale-105 active:scale-95 ${cfg.badge} ${cfg.border.replace('border-l', 'border')}`}
-                                                onClick={() => {
-                                                    if (role === 'admin') {
-                                                        alert(`✅ Action "${rec.action}" dispatched by Admin.`);
-                                                        setDismissed(prev => [...prev, rec.id]);
-                                                    } else {
-                                                        alert(`🔒 Admin approval required to execute: "${rec.action}"`);
-                                                    }
-                                                }}
+                                                type="button"
+                                                className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all hover:scale-105 active:scale-95 cursor-pointer ${cfg.badge} ${cfg.btnBorder}`}
+                                                onClick={() => handleAction(rec)}
                                             >
                                                 {rec.action}
                                             </button>
                                             <button
-                                                onClick={() => setDismissed(prev => [...prev, rec.id])}
-                                                className="p-2 rounded-xl hover:bg-white/10 text-white/20 hover:text-white/50 transition-all"
+                                                type="button"
+                                                onClick={() => setDismissed((prev) => [...prev, rec.id])}
+                                                className="p-2 rounded-xl hover:bg-white/10 text-white/20 hover:text-white/50 transition-all cursor-pointer"
                                                 title="Dismiss"
                                             >
                                                 ✕

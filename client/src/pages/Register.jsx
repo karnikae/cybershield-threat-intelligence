@@ -1,32 +1,63 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { register } from '../api';
-import { ShieldAlert, Mail, Lock, UserPlus } from 'lucide-react';
+import { ShieldAlert, Mail, Lock, UserPlus, User, Loader2 } from 'lucide-react';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const Register = () => {
+    const [name, setName] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    const [role, setRole] = useState('user');
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
+    const [loading, setLoading] = useState(false);
     const navigate = useNavigate();
+
+    useEffect(() => {
+        const token = localStorage.getItem('token');
+        const role = localStorage.getItem('role');
+        if (token) {
+            navigate(role === 'admin' ? '/admin' : '/user', { replace: true });
+        }
+    }, [navigate]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        console.log('[AUTH] Registering user with:', { email });
+        setError('');
+        setSuccess('');
+
+        const trimmedName = name.trim();
+        const trimmedEmail = email.trim();
+
+        if (trimmedName.length < 2) {
+            setError('Please enter your full name (at least 2 characters).');
+            return;
+        }
+        if (!EMAIL_REGEX.test(trimmedEmail)) {
+            setError('Please enter a valid email address.');
+            return;
+        }
+        if (password.length < 6) {
+            setError('Password must be at least 6 characters long.');
+            return;
+        }
+
+        setLoading(true);
         try {
-            const res = await register({ email, password, role });
-            console.log('[AUTH] Registration success:', res.data);
+            const res = await register({ name: trimmedName, email: trimmedEmail, password });
             localStorage.setItem('token', res.data.token);
             localStorage.setItem('role', res.data.role);
-            setSuccess(`Success! ${res.data.role} account created. Redirecting...`);
+            localStorage.setItem('email', res.data.email);
+            localStorage.setItem('name', res.data.name || trimmedName);
+            setSuccess('Account created! Redirecting to dashboard...');
             setTimeout(() => {
-                if (res.data.role === 'admin') navigate('/admin');
-                else navigate('/user');
-            }, 1500);
+                navigate('/user', { replace: true });
+            }, 800);
         } catch (err) {
-            console.error('[AUTH ERROR] Registration failed:', err.response?.data);
-            setError(err.response?.data?.message || 'Registration failed');
+            setError(err.userMessage || err.response?.data?.message || 'Registration failed');
+        } finally {
+            setLoading(false);
         }
     };
 
@@ -54,17 +85,34 @@ const Register = () => {
                     </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-6">
+                <form onSubmit={handleSubmit} className="space-y-5">
+                    <div className="space-y-2">
+                        <label className="text-xs font-bold text-white/40 uppercase ml-4">Full Name</label>
+                        <div className="relative">
+                            <User className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
+                            <input
+                                type="text"
+                                required
+                                value={name}
+                                onChange={(e) => setName(e.target.value)}
+                                disabled={loading}
+                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all disabled:opacity-50"
+                                placeholder="Alex Rivera"
+                            />
+                        </div>
+                    </div>
+
                     <div className="space-y-2">
                         <label className="text-xs font-bold text-white/40 uppercase ml-4">Credential Email</label>
                         <div className="relative">
                             <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
-                            <input 
-                                type="email" 
+                            <input
+                                type="email"
                                 required
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
-                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all"
+                                disabled={loading}
+                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all disabled:opacity-50"
                                 placeholder="analyst@cybershield.com"
                             />
                         </div>
@@ -74,49 +122,30 @@ const Register = () => {
                         <label className="text-xs font-bold text-white/40 uppercase ml-4">Access Secret</label>
                         <div className="relative">
                             <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
-                            <input 
-                                type="password" 
+                            <input
+                                type="password"
                                 required
+                                minLength={6}
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all"
-                                placeholder="••••••••"
+                                disabled={loading}
+                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all disabled:opacity-50"
+                                placeholder="Minimum 6 characters"
                             />
                         </div>
                     </div>
 
-                    {/* Role Selector */}
-                    <div className="space-y-2">
-                        <label className="text-xs font-bold text-white/40 uppercase ml-4">Access Level</label>
-                        <div className="grid grid-cols-2 gap-3">
-    {['user', 'admin'].map(r => (
-        <button
-            key={r}
-            type="button"
-            onClick={() => setRole(r)}
-            className={`py-3 px-4 rounded-2xl border text-sm font-bold uppercase tracking-wider transition-all ${
-                role === r
-                    ? r === 'admin'
-                        ? 'bg-primary/20 border-primary/40 text-primary'
-                        : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
-                    : 'bg-white/5 border-white/10 text-white/30 hover:text-white hover:bg-white/10'
-            }`}
-        >
-            {r === 'admin' ? '⚡ Admin' : '🔍 User'}
-        </button>
-    ))}
-                        </div>
-                        <p className="text-[10px] text-white/20 ml-4">
-                            {role === 'admin' ? 'Full access: threats, map, recommendations, chatbot' : 'Read-only access to threat monitoring'}
-                        </p>
-                    </div>
+                    <p className="text-[11px] text-white/40 px-2">
+                        New registrations receive standard <span className="text-emerald-400 font-semibold">User</span> monitoring access.
+                    </p>
 
-                    <button 
-                        type="submit" 
-                        className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-2xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                    <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-2xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
                     >
-                        <ShieldAlert size={20} />
-                        AUTHORIZE ACCOUNT
+                        {loading ? <Loader2 size={20} className="animate-spin" /> : <ShieldAlert size={20} />}
+                        {loading ? 'CREATING ACCOUNT...' : 'AUTHORIZE ACCOUNT'}
                     </button>
                 </form>
 
