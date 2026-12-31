@@ -8,6 +8,8 @@ const User = require('../models/User');
 const Threat = require('../models/Threat');
 const Vulnerability = require('../models/Vulnerability');
 const Log = require('../models/Log');
+const FeedStatus = require('../models/FeedStatus');
+const CveRecord = require('../models/CveRecord');
 
 const STORE_FILE = path.join(__dirname, '..', 'data', 'fallback-store.json');
 
@@ -16,64 +18,99 @@ const SEED_THREATS = [
         type: 'SQL Injection',
         severity: 'high',
         source_ip: '192.168.1.55',
+        indicator: '192.168.1.55',
+        indicatorType: 'ip',
         lat: 34.0522,
         lon: -118.2437,
         country: 'USA (Los Angeles)',
         status: 'active',
+        source: 'Seed Demo Data',
+        dataOrigin: 'demo',
+        confidence: 50,
     },
     {
         type: 'DDoS Attack',
         severity: 'high',
         source_ip: '45.33.2.14',
+        indicator: '45.33.2.14',
+        indicatorType: 'ip',
         lat: 51.5074,
         lon: -0.1278,
         country: 'UK (London)',
         status: 'active',
+        source: 'Seed Demo Data',
+        dataOrigin: 'demo',
+        confidence: 50,
     },
     {
         type: 'Brute Force',
         severity: 'medium',
         source_ip: '103.22.4.5',
+        indicator: '103.22.4.5',
+        indicatorType: 'ip',
         lat: 28.6139,
         lon: 77.2090,
         country: 'India (New Delhi)',
         status: 'active',
+        source: 'Seed Demo Data',
+        dataOrigin: 'demo',
+        confidence: 50,
     },
     {
         type: 'Malware Transmission',
         severity: 'low',
         source_ip: '31.13.72.36',
+        indicator: '31.13.72.36',
+        indicatorType: 'ip',
         lat: -33.8688,
         lon: 151.2093,
         country: 'Australia (Sydney)',
         status: 'active',
+        source: 'Seed Demo Data',
+        dataOrigin: 'demo',
+        confidence: 50,
     },
     {
         type: 'Phishing Attempt',
         severity: 'medium',
         source_ip: '8.8.8.8',
+        indicator: '8.8.8.8',
+        indicatorType: 'ip',
         lat: 35.6895,
         lon: 139.6917,
         country: 'Japan (Tokyo)',
         status: 'active',
+        source: 'Seed Demo Data',
+        dataOrigin: 'demo',
+        confidence: 50,
     },
     {
         type: 'Unauthorized Access',
         severity: 'high',
         source_ip: '172.217.16.14',
+        indicator: '172.217.16.14',
+        indicatorType: 'ip',
         lat: -23.5505,
         lon: -46.6333,
         country: 'Brazil (Sao Paulo)',
         status: 'active',
+        source: 'Seed Demo Data',
+        dataOrigin: 'demo',
+        confidence: 50,
     },
     {
         type: 'Session Hijacking',
         severity: 'high',
         source_ip: '185.199.108.153',
+        indicator: '185.199.108.153',
+        indicatorType: 'ip',
         lat: 55.7558,
         lon: 37.6173,
         country: 'Russia (Moscow)',
         status: 'active',
+        source: 'Seed Demo Data',
+        dataOrigin: 'demo',
+        confidence: 50,
     },
 ];
 
@@ -120,18 +157,31 @@ function createInitialMemoryStore() {
                 time: new Date(now).toISOString(),
             },
         ],
+        feedStatuses: [],
+        cves: [],
     };
 }
 
 let memoryStore = null;
+
+function ensureStoreShape(parsed) {
+    return {
+        users: Array.isArray(parsed.users) ? parsed.users : [],
+        threats: Array.isArray(parsed.threats) ? parsed.threats : [],
+        vulnerabilities: Array.isArray(parsed.vulnerabilities) ? parsed.vulnerabilities : [],
+        logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+        feedStatuses: Array.isArray(parsed.feedStatuses) ? parsed.feedStatuses : [],
+        cves: Array.isArray(parsed.cves) ? parsed.cves : [],
+    };
+}
 
 function getMemoryStore() {
     if (memoryStore) return memoryStore;
     try {
         if (fs.existsSync(STORE_FILE)) {
             const parsed = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8'));
-            if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.threats)) {
-                memoryStore = parsed;
+            if (parsed && typeof parsed === 'object') {
+                memoryStore = ensureStoreShape(parsed);
                 return memoryStore;
             }
         }
@@ -235,13 +285,50 @@ const users = {
 };
 
 const threats = {
-    async findAll() {
+    async findAll(filters = {}) {
+        const { origin, severity, search, limit } = filters;
+        const parsedLimit = Number.isFinite(Number(limit)) && Number(limit) > 0
+            ? Math.min(Number(limit), 500)
+            : 0;
+
         if (isMongoConnected()) {
-            return Threat.find().sort({ timestamp: -1 });
+            const query = {};
+            if (origin) query.dataOrigin = origin;
+            if (severity) query.severity = severity;
+            if (search) {
+                const escaped = String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const regex = new RegExp(escaped, 'i');
+                query.$or = [
+                    { type: regex },
+                    { source_ip: regex },
+                    { indicator: regex },
+                    { country: regex },
+                    { source: regex },
+                    { malwareFamily: regex },
+                ];
+            }
+            let q = Threat.find(query).sort({ timestamp: -1 });
+            if (parsedLimit > 0) q = q.limit(parsedLimit);
+            return q;
         }
-        return [...getMemoryStore().threats].sort(
-            (a, b) => new Date(b.timestamp) - new Date(a.timestamp)
-        );
+
+        let list = [...getMemoryStore().threats];
+        if (origin) list = list.filter((t) => (t.dataOrigin || 'manual') === origin);
+        if (severity) list = list.filter((t) => t.severity === severity);
+        if (search) {
+            const needle = String(search).toLowerCase();
+            list = list.filter(
+                (t) =>
+                    (t.type || '').toLowerCase().includes(needle) ||
+                    (t.source_ip || '').toLowerCase().includes(needle) ||
+                    (t.indicator || '').toLowerCase().includes(needle) ||
+                    (t.country || '').toLowerCase().includes(needle) ||
+                    (t.source || '').toLowerCase().includes(needle) ||
+                    (t.malwareFamily || '').toLowerCase().includes(needle)
+            );
+        }
+        list.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+        return parsedLimit > 0 ? list.slice(0, parsedLimit) : list;
     },
 
     async findHighRisk() {
@@ -276,11 +363,64 @@ const threats = {
             _id: generateId(),
             ...payload,
             status: payload.status || 'active',
-            timestamp: new Date().toISOString(),
+            dataOrigin: payload.dataOrigin || 'manual',
+            source: payload.source || 'Manual Entry',
+            timestamp: payload.timestamp || new Date().toISOString(),
         };
         store.threats.unshift(doc);
         persistMemoryStore();
         return doc;
+    },
+
+    async upsertBatchByDedupeKey(items = []) {
+        if (!items.length) return { inserted: 0, deduplicated: 0 };
+
+        if (isMongoConnected()) {
+            const keys = items.map((i) => i.dedupeKey).filter(Boolean);
+            const existing = await Threat.find({ dedupeKey: { $in: keys } }).select('dedupeKey');
+            const existingSet = new Set(existing.map((e) => e.dedupeKey));
+
+            const toInsert = [];
+            let deduplicated = 0;
+            for (const item of items) {
+                if (item.dedupeKey && existingSet.has(item.dedupeKey)) {
+                    deduplicated += 1;
+                } else {
+                    if (item.dedupeKey) existingSet.add(item.dedupeKey);
+                    toInsert.push(item);
+                }
+            }
+            if (toInsert.length > 0) {
+                await Threat.insertMany(toInsert, { ordered: false });
+            }
+            return { inserted: toInsert.length, deduplicated };
+        }
+
+        const store = getMemoryStore();
+        const existingSet = new Set(store.threats.map((t) => t.dedupeKey).filter(Boolean));
+        let inserted = 0;
+        let deduplicated = 0;
+
+        for (const item of items) {
+            if (item.dedupeKey && existingSet.has(item.dedupeKey)) {
+                deduplicated += 1;
+                continue;
+            }
+            if (item.dedupeKey) existingSet.add(item.dedupeKey);
+            store.threats.unshift({
+                _id: generateId(),
+                ...item,
+                status: item.status || 'active',
+                timestamp: item.timestamp ? new Date(item.timestamp).toISOString() : new Date().toISOString(),
+            });
+            inserted += 1;
+        }
+
+        if (store.threats.length > 1000) {
+            store.threats.length = 1000;
+        }
+        if (inserted > 0) persistMemoryStore();
+        return { inserted, deduplicated };
     },
 
     async resolveById(id) {
@@ -377,6 +517,124 @@ const vulnerabilities = {
     },
 };
 
+const cves = {
+    async upsertBatch(items = []) {
+        if (!items.length) return { inserted: 0, updated: 0 };
+
+        if (isMongoConnected()) {
+            const ops = items.map((item) => ({
+                updateOne: {
+                    filter: { cveId: item.cveId },
+                    update: { $set: { ...item, updatedAt: new Date() } },
+                    upsert: true,
+                },
+            }));
+            const res = await CveRecord.bulkWrite(ops, { ordered: false });
+            return { inserted: res.upsertedCount || 0, updated: res.modifiedCount || 0 };
+        }
+
+        const store = getMemoryStore();
+        const byId = new Map(store.cves.map((c) => [c.cveId, c]));
+        let inserted = 0;
+        let updated = 0;
+
+        for (const item of items) {
+            const existing = byId.get(item.cveId);
+            if (existing) {
+                Object.assign(existing, item, { updatedAt: new Date().toISOString() });
+                updated += 1;
+            } else {
+                const doc = {
+                    _id: generateId(),
+                    ...item,
+                    updatedAt: new Date().toISOString(),
+                };
+                store.cves.unshift(doc);
+                byId.set(item.cveId, doc);
+                inserted += 1;
+            }
+        }
+
+        if (store.cves.length > 500) {
+            store.cves.length = 500;
+        }
+        persistMemoryStore();
+        return { inserted, updated };
+    },
+
+    async findFiltered({ kevOnly, severity, q, limit = 100 } = {}) {
+        const parsedLimit = Math.min(Math.max(Number(limit) || 100, 1), 300);
+
+        if (isMongoConnected()) {
+            const query = {};
+            if (kevOnly === true || kevOnly === 'true') query.isKev = true;
+            if (severity) query.severity = String(severity).toLowerCase();
+            if (q) {
+                const escaped = String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const regex = new RegExp(escaped, 'i');
+                query.$or = [
+                    { cveId: regex },
+                    { title: regex },
+                    { description: regex },
+                    { kevVendor: regex },
+                    { kevProduct: regex },
+                ];
+            }
+            return CveRecord.find(query)
+                .sort({ isKev: -1, lastModifiedAt: -1, updatedAt: -1 })
+                .limit(parsedLimit);
+        }
+
+        let list = [...getMemoryStore().cves];
+        if (kevOnly === true || kevOnly === 'true') list = list.filter((c) => c.isKev);
+        if (severity) list = list.filter((c) => c.severity === String(severity).toLowerCase());
+        if (q) {
+            const needle = String(q).toLowerCase();
+            list = list.filter(
+                (c) =>
+                    (c.cveId || '').toLowerCase().includes(needle) ||
+                    (c.title || '').toLowerCase().includes(needle) ||
+                    (c.description || '').toLowerCase().includes(needle) ||
+                    (c.kevVendor || '').toLowerCase().includes(needle) ||
+                    (c.kevProduct || '').toLowerCase().includes(needle)
+            );
+        }
+        list.sort((a, b) => {
+            if (Boolean(b.isKev) !== Boolean(a.isKev)) return b.isKev ? 1 : -1;
+            return new Date(b.lastModifiedAt || b.updatedAt) - new Date(a.lastModifiedAt || a.updatedAt);
+        });
+        return list.slice(0, parsedLimit);
+    },
+};
+
+const feeds = {
+    async upsertStatus(statusDoc) {
+        if (isMongoConnected()) {
+            return FeedStatus.findOneAndUpdate(
+                { feedId: statusDoc.feedId },
+                { $set: statusDoc },
+                { upsert: true, new: true }
+            );
+        }
+        const store = getMemoryStore();
+        const idx = store.feedStatuses.findIndex((f) => f.feedId === statusDoc.feedId);
+        if (idx >= 0) {
+            store.feedStatuses[idx] = { ...store.feedStatuses[idx], ...statusDoc };
+        } else {
+            store.feedStatuses.push({ _id: generateId(), ...statusDoc });
+        }
+        persistMemoryStore();
+        return statusDoc;
+    },
+
+    async getAllStatuses() {
+        if (isMongoConnected()) {
+            return FeedStatus.find().sort({ feedId: 1 });
+        }
+        return [...getMemoryStore().feedStatuses].sort((a, b) => a.feedId.localeCompare(b.feedId));
+    },
+};
+
 const logs = {
     async findRecent(limit = 100) {
         if (isMongoConnected()) {
@@ -415,5 +673,7 @@ module.exports = {
     users,
     threats,
     vulnerabilities,
+    cves,
+    feeds,
     logs,
 };

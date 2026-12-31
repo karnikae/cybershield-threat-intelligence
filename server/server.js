@@ -6,9 +6,11 @@ const dotenv = require('dotenv');
 
 const connectDB = require('./config/db');
 const dataStore = require('./utils/dataStore');
+const { startFeedScheduler } = require('./services/feedCollector');
 const threatRoutes = require('./routes/threatRoutes');
 const logRoutes = require('./routes/logRoutes');
 const vulnerabilityRoutes = require('./routes/vulnerabilityRoutes');
+const feedRoutes = require('./routes/feedRoutes');
 const authRoutes = require('./routes/authRoutes');
 const { protect } = require('./middleware/authMiddleware');
 
@@ -68,6 +70,7 @@ app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/threats', protect, threatRoutes);
 app.use('/api/logs', protect, logRoutes);
 app.use('/api/vulnerabilities', protect, vulnerabilityRoutes);
+app.use('/api/feeds', protect, feedRoutes);
 
 // Health & Root Routes
 app.get('/', (req, res) => {
@@ -130,5 +133,6 @@ connectDB()
             console.log(
                 `Server running on port ${PORT} (${dataStore.isMongoConnected() ? 'MongoDB' : 'standalone-fallback'} mode)`
             );
+            startFeedScheduler();
         });
     });

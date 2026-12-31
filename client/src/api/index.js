@@ -1,9 +1,15 @@
 import axios from 'axios';
 
+const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const fallbackUrl = import.meta.env.DEV ? 'http://localhost:5000/api' : '/api';
+const baseURL = rawApiUrl
+    ? (rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`)
+    : fallbackUrl;
+
 const api = axios.create({
-    baseURL: import.meta.env.VITE_API_URL
-        ? `${import.meta.env.VITE_API_URL}/api`
-        : 'http://localhost:5000/api',
+    baseURL,
+    timeout: 15000,
+    headers: { 'Content-Type': 'application/json' },
 });
 
 // Attach JWT token to every request
@@ -49,7 +55,6 @@ api.interceptors.response.use(
             case 404:
                 error.userMessage = serverMsg || 'Requested resource was not found.';
                 break;
-            case 500:
             default:
                 error.userMessage = serverMsg || 'Server error occurred. Please try again later.';
                 break;
@@ -65,7 +70,7 @@ export const register = (data) => api.post('/auth/register', data);
 export const getMe = () => api.get('/auth/me');
 
 // Threats
-export const getThreats = () => api.get('/threats/getThreats');
+export const getThreats = (params) => api.get('/threats/getThreats', { params });
 export const getHighRiskThreats = () => api.get('/threats/highRisk');
 export const getPredictions = () => api.get('/threats/predictions');
 export const getRiskScore = () => api.get('/threats/risk-score');
@@ -75,6 +80,12 @@ export const addThreat = (data) => api.post('/threats/addThreat', data);
 export const deleteThreat = (id) => api.delete(`/threats/${id}`);
 export const resolveThreat = (id) => api.put(`/threats/${id}/resolve`);
 export const blockIp = (ip) => api.post('/threats/block-ip', { ip });
+
+// Real-Time Threat Feeds & CVEs
+export const getFeedStatuses = () => api.get('/feeds/status');
+export const refreshFeeds = (feedId) =>
+    api.post('/feeds/refresh', null, { params: feedId ? { feed: feedId } : undefined });
+export const getCves = (params) => api.get('/feeds/cves', { params });
 
 // Vulnerabilities
 export const getVulnerabilities = () => api.get('/vulnerabilities');

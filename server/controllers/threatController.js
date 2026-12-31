@@ -82,11 +82,12 @@ exports.addThreat = async (req, res) => {
     }
 };
 
-// @desc    Get all threats
+// @desc    Get all threats (supports optional origin, severity, search, limit filters)
 // @route   GET /api/threats | GET /api/threats/getThreats
 exports.getThreats = async (req, res) => {
     try {
-        const threats = await dataStore.threats.findAll();
+        const { origin, severity, search, limit } = req.query || {};
+        const threats = await dataStore.threats.findAll({ origin, severity, search, limit });
         return res.status(200).json(threats);
     } catch (err) {
         console.error('[THREAT ERROR] getThreats:', err.message);
