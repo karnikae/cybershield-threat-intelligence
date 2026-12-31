@@ -25,8 +25,9 @@ const DEMO_THREATS = [
     { _id: 'd7', type: 'Scan', severity: 'low', source_ip: '220.181.0.1', country: 'Brazil', lat: -14.23, lon: -51.93, dataOrigin: 'demo', source: 'Demo Baseline' },
 ];
 
-const CARTO_LIGHT_URL = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-const OSM_FALLBACK_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ESRI_GRAY_BASE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+const ESRI_GRAY_LABELS_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}';
+const OSM_FALLBACK_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
 function MapResizeController() {
     const map = useMap();
@@ -76,19 +77,26 @@ const ThreatMap = ({ threats = [] }) => {
                 <ZoomControl position="topright" />
 
                 <TileLayer
-                    url={useFallbackTiles ? OSM_FALLBACK_URL : CARTO_LIGHT_URL}
+                    url={useFallbackTiles ? OSM_FALLBACK_URL : ESRI_GRAY_BASE_URL}
                     attribution={
                         useFallbackTiles
                             ? '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
-                            : '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>'
+                            : 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ'
                     }
-                    maxZoom={19}
+                    maxZoom={16}
                     eventHandlers={{
                         tileerror: () => {
                             if (!useFallbackTiles) setUseFallbackTiles(true);
                         },
                     }}
                 />
+                {!useFallbackTiles && (
+                    <TileLayer
+                        url={ESRI_GRAY_LABELS_URL}
+                        maxZoom={16}
+                        pane="overlayPane"
+                    />
+                )}
 
                 {markers.map((t) => {
                     const color = SEVERITY_COLOR[t.severity] || '#2563eb';
