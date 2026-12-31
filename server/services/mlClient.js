@@ -42,7 +42,7 @@ function normalizeMlError(err) {
 
 async function getMlHealth() {
     try {
-        const res = await createHttpClient(5000).get('/health');
+        const res = await createHttpClient(25000).get('/health');
         return {
             online: true,
             serviceUrl: getMlBaseUrl(),
@@ -62,7 +62,7 @@ async function getMlHealth() {
 
 async function getMlMetrics() {
     try {
-        const res = await createHttpClient(8000).get('/metrics');
+        const res = await createHttpClient(25000).get('/metrics');
         return res.data;
     } catch (err) {
         throw normalizeMlError(err);
@@ -71,7 +71,7 @@ async function getMlMetrics() {
 
 async function predictIndicator({ indicator, source }) {
     try {
-        const res = await createHttpClient(12000).post('/predict/indicator', {
+        const res = await createHttpClient(30000).post('/predict/indicator', {
             indicator,
             source: source || 'cybershield-dashboard',
         });
@@ -83,7 +83,7 @@ async function predictIndicator({ indicator, source }) {
 
 async function predictVulnerability({ cve_id, description, cvss_vector, is_kev }) {
     try {
-        const res = await createHttpClient(12000).post('/predict/vulnerability', {
+        const res = await createHttpClient(30000).post('/predict/vulnerability', {
             cve_id: cve_id || null,
             description,
             cvss_vector: cvss_vector || null,
@@ -97,7 +97,7 @@ async function predictVulnerability({ cve_id, description, cvss_vector, is_kev }
 
 async function forecastVolume(horizon = 4) {
     try {
-        const res = await createHttpClient(8000).get('/forecast/volume', {
+        const res = await createHttpClient(25000).get('/forecast/volume', {
             params: { horizon },
         });
         return res.data;

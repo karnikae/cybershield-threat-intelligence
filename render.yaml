@@ -14,3 +14,12 @@ services:
         sync: false # Set this manually in the Render dashboard
       - key: FRONTEND_URL
         value: https://cybershield-threat-intelligence-awn.vercel.app
+      - key: ML_SERVICE_URL
+        sync: false # Set this to your Render cybershield-ml URL
+
+  - type: web
+    name: cybershield-ml
+    runtime: python
+    rootDir: ml-service
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
