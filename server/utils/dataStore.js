@@ -1,525 +1,522 @@
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
 const bcrypt = require('bcryptjs');
-const mongoose = require('mongoose');
+const db = require('../db/pool');
 
-const User = require('../models/User');
-const Threat = require('../models/Threat');
-const Vulnerability = require('../models/Vulnerability');
-const Log = require('../models/Log');
-const FeedStatus = require('../models/FeedStatus');
-const CveRecord = require('../models/CveRecord');
-const Prediction = require('../models/Prediction');
-const Incident = require('../models/Incident');
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MONGO_HEX_REGEX = /^[0-9a-f]{24}$/i;
 
-const STORE_FILE = path.join(__dirname, '..', 'data', 'fallback-store.json');
+function newUuid() {
+    return crypto.randomUUID();
+}
 
-const SEED_THREATS = [
-    {
-        type: 'SQL Injection',
-        severity: 'high',
-        source_ip: '192.168.1.55',
-        indicator: '192.168.1.55',
-        indicatorType: 'ip',
-        lat: 34.0522,
-        lon: -118.2437,
-        country: 'USA (Los Angeles)',
-        status: 'active',
-        source: 'Seed Demo Data',
-        dataOrigin: 'demo',
-        confidence: 50,
-    },
-    {
-        type: 'DDoS Attack',
-        severity: 'high',
-        source_ip: '45.33.2.14',
-        indicator: '45.33.2.14',
-        indicatorType: 'ip',
-        lat: 51.5074,
-        lon: -0.1278,
-        country: 'UK (London)',
-        status: 'active',
-        source: 'Seed Demo Data',
-        dataOrigin: 'demo',
-        confidence: 50,
-    },
-    {
-        type: 'Brute Force',
-        severity: 'medium',
-        source_ip: '103.22.4.5',
-        indicator: '103.22.4.5',
-        indicatorType: 'ip',
-        lat: 28.6139,
-        lon: 77.2090,
-        country: 'India (New Delhi)',
-        status: 'active',
-        source: 'Seed Demo Data',
-        dataOrigin: 'demo',
-        confidence: 50,
-    },
-    {
-        type: 'Malware Transmission',
-        severity: 'low',
-        source_ip: '31.13.72.36',
-        indicator: '31.13.72.36',
-        indicatorType: 'ip',
-        lat: -33.8688,
-        lon: 151.2093,
-        country: 'Australia (Sydney)',
-        status: 'active',
-        source: 'Seed Demo Data',
-        dataOrigin: 'demo',
-        confidence: 50,
-    },
-    {
-        type: 'Phishing Attempt',
-        severity: 'medium',
-        source_ip: '8.8.8.8',
-        indicator: '8.8.8.8',
-        indicatorType: 'ip',
-        lat: 35.6895,
-        lon: 139.6917,
-        country: 'Japan (Tokyo)',
-        status: 'active',
-        source: 'Seed Demo Data',
-        dataOrigin: 'demo',
-        confidence: 50,
-    },
-    {
-        type: 'Unauthorized Access',
-        severity: 'high',
-        source_ip: '172.217.16.14',
-        indicator: '172.217.16.14',
-        indicatorType: 'ip',
-        lat: -23.5505,
-        lon: -46.6333,
-        country: 'Brazil (Sao Paulo)',
-        status: 'active',
-        source: 'Seed Demo Data',
-        dataOrigin: 'demo',
-        confidence: 50,
-    },
-    {
-        type: 'Session Hijacking',
-        severity: 'high',
-        source_ip: '185.199.108.153',
-        indicator: '185.199.108.153',
-        indicatorType: 'ip',
-        lat: 55.7558,
-        lon: 37.6173,
-        country: 'Russia (Moscow)',
-        status: 'active',
-        source: 'Seed Demo Data',
-        dataOrigin: 'demo',
-        confidence: 50,
-    },
-];
-
-function generateId() {
-    return crypto.randomBytes(12).toString('hex');
+function isUuid(val) {
+    return typeof val === 'string' && UUID_REGEX.test(val.trim());
 }
 
 function isValidId(id) {
-    return typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id);
+    if (typeof id !== 'string') return false;
+    const t = id.trim();
+    return UUID_REGEX.test(t) || MONGO_HEX_REGEX.test(t);
 }
 
-function isMongoConnected() {
-    return mongoose.connection.readyState === 1;
+function toNullableUuid(val) {
+    if (!val) return null;
+    const str = String(val).trim();
+    return UUID_REGEX.test(str) ? str : null;
 }
 
-function createInitialMemoryStore() {
-    const now = Date.now();
-    return {
-        users: [],
-        threats: SEED_THREATS.map((t, idx) => ({
-            _id: generateId(),
-            ...t,
-            timestamp: new Date(now - idx * 3600 * 1000).toISOString(),
-        })),
-        vulnerabilities: [
-            {
-                _id: generateId(),
-                system_name: 'Auth Gateway API',
-                weakness_type: 'Outdated SSL',
-                risk_level: 'medium',
-                score: 6.1,
-                description: 'Sample baseline finding loaded in standalone mode.',
-                status: 'pending',
-                createdAt: new Date(now).toISOString(),
-            },
-        ],
-        logs: [
-            {
-                _id: generateId(),
-                activity: 'CyberShield API initialized in standalone mode',
-                status: 'ONLINE',
-                actor: 'system',
-                level: 'info',
-                time: new Date(now).toISOString(),
-            },
-        ],
-        feedStatuses: [],
-        cves: [],
-        predictions: [],
-        incidents: [],
-    };
+function toIsoDate(val, fallbackNow = true) {
+    if (!val) return fallbackNow ? new Date() : null;
+    const d = val instanceof Date ? val : new Date(val);
+    if (Number.isNaN(d.getTime())) return fallbackNow ? new Date() : null;
+    return d;
 }
 
-let memoryStore = null;
-
-function ensureStoreShape(parsed) {
-    return {
-        users: Array.isArray(parsed.users) ? parsed.users : [],
-        threats: Array.isArray(parsed.threats) ? parsed.threats : [],
-        vulnerabilities: Array.isArray(parsed.vulnerabilities) ? parsed.vulnerabilities : [],
-        logs: Array.isArray(parsed.logs) ? parsed.logs : [],
-        feedStatuses: Array.isArray(parsed.feedStatuses) ? parsed.feedStatuses : [],
-        cves: Array.isArray(parsed.cves) ? parsed.cves : [],
-        predictions: Array.isArray(parsed.predictions) ? parsed.predictions : [],
-        incidents: Array.isArray(parsed.incidents) ? parsed.incidents : [],
-    };
-}
-
-function getMemoryStore() {
-    if (memoryStore) return memoryStore;
-    try {
-        if (fs.existsSync(STORE_FILE)) {
-            const parsed = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8'));
-            if (parsed && typeof parsed === 'object') {
-                memoryStore = ensureStoreShape(parsed);
-                return memoryStore;
-            }
+function asJsonArray(val) {
+    if (Array.isArray(val)) return val;
+    if (typeof val === 'string') {
+        try {
+            const parsed = JSON.parse(val);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
         }
-    } catch (err) {
-        console.warn('[STORE] Could not read fallback store file, initializing fresh store:', err.message);
     }
-    memoryStore = createInitialMemoryStore();
-    persistMemoryStore();
-    return memoryStore;
+    return [];
 }
 
-function persistMemoryStore() {
-    try {
-        fs.mkdirSync(path.dirname(STORE_FILE), { recursive: true });
-        fs.writeFileSync(STORE_FILE, JSON.stringify(memoryStore, null, 2), 'utf8');
-    } catch (err) {
-        console.warn('[STORE] Unable to persist fallback store to disk:', err.message);
+function isDatabaseConnected() {
+    return db.isDatabaseConnected();
+}
+
+function mapUserRow(r, includePassword = true) {
+    if (!r) return null;
+    const obj = {
+        _id: r.id,
+        id: r.id,
+        name: r.name || '',
+        email: r.email,
+        role: r.role,
+        createdAt: r.created_at,
+    };
+    if (includePassword) {
+        obj.password = r.password_hash;
     }
+    return obj;
+}
+
+function mapThreatRow(r) {
+    return {
+        _id: r.id,
+        id: r.id,
+        type: r.type,
+        severity: r.severity,
+        source_ip: r.source_ip,
+        indicator: r.indicator || '',
+        indicatorType: r.indicator_type || 'ip',
+        lat: Number(r.lat) || 0,
+        lon: Number(r.lon) || 0,
+        country: r.country || 'Unknown',
+        status: r.status || 'active',
+        source: r.source || 'Manual Entry',
+        dataOrigin: r.data_origin || 'manual',
+        confidence: Number(r.confidence ?? 75),
+        malwareFamily: r.malware_family || '',
+        tags: asJsonArray(r.tags),
+        dedupeKey: r.dedupe_key || undefined,
+        firstSeen: r.first_seen,
+        lastSeen: r.last_seen,
+        userId: r.user_id || undefined,
+        timestamp: r.timestamp,
+    };
+}
+
+function mapVulnerabilityRow(r) {
+    return {
+        _id: r.id,
+        id: r.id,
+        system_name: r.system_name,
+        weakness_type: r.weakness_type,
+        risk_level: r.risk_level,
+        score: Number(r.score),
+        description: r.description || '',
+        status: r.status,
+        reportedBy: r.reported_by || undefined,
+        createdAt: r.created_at,
+    };
+}
+
+function mapCveRow(r) {
+    return {
+        _id: r.id,
+        id: r.id,
+        cveId: r.cve_id,
+        title: r.title || '',
+        description: r.description || '',
+        cvssScore: r.cvss_score !== null && r.cvss_score !== undefined ? Number(r.cvss_score) : null,
+        severity: r.severity || 'unknown',
+        publishedAt: r.published_at,
+        lastModifiedAt: r.last_modified_at,
+        isKev: Boolean(r.is_kev),
+        kevVendor: r.kev_vendor || '',
+        kevProduct: r.kev_product || '',
+        kevDueDate: r.kev_due_date || '',
+        requiredAction: r.required_action || '',
+        ransomwareUse: r.ransomware_use || 'Unknown',
+        source: r.source || 'NVD',
+        dataOrigin: r.data_origin || 'live',
+        references: asJsonArray(r.cve_references),
+        updatedAt: r.updated_at,
+    };
+}
+
+function mapFeedRow(r) {
+    return {
+        _id: r.id,
+        id: r.id,
+        feedId: r.feed_id,
+        name: r.name,
+        provider: r.provider,
+        category: r.category || 'ioc',
+        requiresKey: Boolean(r.requires_key),
+        configured: Boolean(r.configured),
+        status: r.status || 'idle',
+        lastAttemptAt: r.last_attempt_at,
+        lastSuccessAt: r.last_success_at,
+        lastError: r.last_error || '',
+        itemsFetched: Number(r.items_fetched || 0),
+        itemsInserted: Number(r.items_inserted || 0),
+        itemsDeduplicated: Number(r.items_deduplicated || 0),
+        refreshIntervalMinutes: Number(r.refresh_interval_minutes || 30),
+    };
+}
+
+function mapLogRow(r) {
+    return {
+        _id: r.id,
+        id: r.id,
+        activity: r.activity,
+        status: r.status,
+        actor: r.actor || 'system',
+        level: r.level || 'info',
+        userId: r.user_id || undefined,
+        time: r.time,
+    };
+}
+
+function mapPredictionRow(r) {
+    return {
+        _id: r.id,
+        id: r.id,
+        targetType: r.target_type,
+        targetValue: r.target_value,
+        cveId: r.cve_id || undefined,
+        predictionCategory: r.prediction_category,
+        probability: Number(r.probability),
+        riskLevel: r.risk_level,
+        modelName: r.model_name,
+        modelVersion: r.model_version,
+        topContributingFeatures: asJsonArray(r.top_contributing_features),
+        threatFamily: r.threat_family || undefined,
+        anomaly: r.anomaly || undefined,
+        explanation: r.explanation,
+        recommendedAction: r.recommended_action,
+        predictedAt: r.predicted_at,
+        requestedBy: r.requested_by || 'system',
+        userId: r.user_id || undefined,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+    };
+}
+
+function mapIncidentRow(r, notes = [], timeline = []) {
+    return {
+        _id: r.id,
+        id: r.id,
+        caseNumber: r.case_number,
+        title: r.title,
+        description: r.description || '',
+        severity: r.severity,
+        priorityScore: Number(r.priority_score),
+        status: r.status,
+        linkedIndicator: r.linked_indicator || '',
+        linkedThreatId: r.linked_threat_id || '',
+        source: r.source || 'Manual Investigation',
+        assignedTo: r.assigned_to || 'unassigned',
+        mitreTechniques: asJsonArray(r.mitre_techniques),
+        recommendedActions: asJsonArray(r.recommended_actions),
+        pendingContainmentAction: r.pending_containment_action || {},
+        notes: notes.map((n) => ({
+            _id: n.id,
+            id: n.id,
+            author: n.author,
+            content: n.content,
+            createdAt: n.created_at,
+        })),
+        timeline: timeline.map((t) => ({
+            _id: t.id,
+            id: t.id,
+            eventType: t.event_type,
+            message: t.message,
+            actor: t.actor,
+            createdAt: t.created_at,
+        })),
+        createdBy: r.created_by || 'system',
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+    };
 }
 
 const users = {
     async findByEmail(email) {
-        if (isMongoConnected()) {
-            return User.findOne({ email });
-        }
-        return getMemoryStore().users.find((u) => u.email === email) || null;
+        const normalized = String(email || '').trim().toLowerCase();
+        const res = await db.query('SELECT * FROM users WHERE email = $1 LIMIT 1', [normalized]);
+        return mapUserRow(res.rows[0], true);
     },
 
     async findByIdSafe(id) {
-        if (isMongoConnected()) {
-            if (!mongoose.Types.ObjectId.isValid(id)) return null;
-            return User.findById(id).select('-password');
-        }
-        const user = getMemoryStore().users.find((u) => u._id === id);
-        if (!user) return null;
-        const { password: _pw, ...safe } = user;
-        return safe;
+        if (!isValidId(id)) return null;
+        const trimmed = id.trim();
+        const res = isUuid(trimmed)
+            ? await db.query('SELECT id, name, email, role, created_at FROM users WHERE id = $1 LIMIT 1', [trimmed])
+            : await db.query('SELECT id, name, email, role, created_at FROM users WHERE legacy_mongo_id = $1 LIMIT 1', [trimmed]);
+        return mapUserRow(res.rows[0], false);
     },
 
-    async create({ name, email, password, role = 'user' }) {
-        if (isMongoConnected()) {
-            return User.create({ name, email, password, role });
-        }
-        const store = getMemoryStore();
+    async create({ name = '', email, password, role = 'user' }) {
+        const normalized = String(email || '').trim().toLowerCase();
         const salt = await bcrypt.genSalt(10);
         const hashedPassword = await bcrypt.hash(password, salt);
-        const user = {
-            _id: generateId(),
-            name,
-            email,
-            password: hashedPassword,
-            role,
-            createdAt: new Date().toISOString(),
-        };
-        store.users.push(user);
-        persistMemoryStore();
-        return user;
+        const id = newUuid();
+        const res = await db.query(
+            `INSERT INTO users (id, name, email, password_hash, role)
+             VALUES ($1, $2, $3, $4, $5)
+             RETURNING id, name, email, password_hash, role, created_at`,
+            [id, String(name || '').trim(), normalized, hashedPassword, role]
+        );
+        return mapUserRow(res.rows[0], true);
     },
 
     async verifyPassword(user, enteredPassword) {
-        if (typeof user.matchPassword === 'function') {
-            return user.matchPassword(enteredPassword);
-        }
+        if (!user || !user.password) return false;
         return bcrypt.compare(enteredPassword, user.password);
     },
 
     async ensureAdmin({ email, password, name = 'Administrator' }) {
-        const normalized = email.trim().toLowerCase();
-        if (isMongoConnected()) {
-            let user = await User.findOne({ email: normalized });
-            if (!user) {
-                user = await User.create({ name, email: normalized, password, role: 'admin' });
-            } else if (user.role !== 'admin') {
-                user.role = 'admin';
-                await user.save();
-            }
-            return user;
+        const normalized = String(email || '').trim().toLowerCase();
+        const existing = await this.findByEmail(normalized);
+        if (!existing) {
+            return this.create({ name, email: normalized, password, role: 'admin' });
         }
-
-        const store = getMemoryStore();
-        let user = store.users.find((u) => u.email === normalized);
-        if (!user) {
-            const salt = await bcrypt.genSalt(10);
-            const hashedPassword = await bcrypt.hash(password, salt);
-            user = {
-                _id: generateId(),
-                name,
-                email: normalized,
-                password: hashedPassword,
-                role: 'admin',
-                createdAt: new Date().toISOString(),
-            };
-            store.users.push(user);
-            persistMemoryStore();
-        } else if (user.role !== 'admin') {
-            user.role = 'admin';
-            persistMemoryStore();
+        if (existing.role !== 'admin') {
+            const res = await db.query(
+                `UPDATE users SET role = 'admin' WHERE id = $1
+                 RETURNING id, name, email, password_hash, role, created_at`,
+                [existing.id]
+            );
+            return mapUserRow(res.rows[0], true);
         }
-        return user;
+        return existing;
     },
 };
 
 const threats = {
     async findAll(filters = {}) {
-        const { origin, severity, search, limit } = filters;
+        const { origin, severity, search, limit } = filters || {};
         const parsedLimit = Number.isFinite(Number(limit)) && Number(limit) > 0
             ? Math.min(Number(limit), 500)
             : 0;
 
-        if (isMongoConnected()) {
-            const query = {};
-            if (origin) query.dataOrigin = origin;
-            if (severity) query.severity = severity;
-            if (search) {
-                const escaped = String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                const regex = new RegExp(escaped, 'i');
-                query.$or = [
-                    { type: regex },
-                    { source_ip: regex },
-                    { indicator: regex },
-                    { country: regex },
-                    { source: regex },
-                    { malwareFamily: regex },
-                ];
-            }
-            let q = Threat.find(query).sort({ timestamp: -1 });
-            if (parsedLimit > 0) q = q.limit(parsedLimit);
-            return q;
-        }
+        const clauses = [];
+        const params = [];
 
-        let list = [...getMemoryStore().threats];
-        if (origin) list = list.filter((t) => (t.dataOrigin || 'manual') === origin);
-        if (severity) list = list.filter((t) => t.severity === severity);
+        if (origin) {
+            params.push(String(origin));
+            clauses.push(`data_origin = $${params.length}`);
+        }
+        if (severity) {
+            params.push(String(severity));
+            clauses.push(`severity = $${params.length}`);
+        }
         if (search) {
-            const needle = String(search).toLowerCase();
-            list = list.filter(
-                (t) =>
-                    (t.type || '').toLowerCase().includes(needle) ||
-                    (t.source_ip || '').toLowerCase().includes(needle) ||
-                    (t.indicator || '').toLowerCase().includes(needle) ||
-                    (t.country || '').toLowerCase().includes(needle) ||
-                    (t.source || '').toLowerCase().includes(needle) ||
-                    (t.malwareFamily || '').toLowerCase().includes(needle)
+            params.push(`%${String(search).trim()}%`);
+            const idx = params.length;
+            clauses.push(
+                `(type ILIKE $${idx} OR source_ip ILIKE $${idx} OR indicator ILIKE $${idx} OR country ILIKE $${idx} OR source ILIKE $${idx} OR malware_family ILIKE $${idx})`
             );
         }
-        list.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-        return parsedLimit > 0 ? list.slice(0, parsedLimit) : list;
+
+        const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+        let limitSql = '';
+        if (parsedLimit > 0) {
+            params.push(parsedLimit);
+            limitSql = `LIMIT $${params.length}`;
+        }
+        const res = await db.query(
+            `SELECT * FROM threats ${whereSql} ORDER BY timestamp DESC ${limitSql}`,
+            params
+        );
+        return res.rows.map(mapThreatRow);
     },
 
     async findHighRisk() {
-        if (isMongoConnected()) {
-            return Threat.find({ severity: 'high' }).sort({ timestamp: -1 });
-        }
-        return [...getMemoryStore().threats]
-            .filter((t) => t.severity === 'high')
-            .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+        const res = await db.query(
+            `SELECT * FROM threats WHERE severity = 'high' ORDER BY timestamp DESC`
+        );
+        return res.rows.map(mapThreatRow);
     },
 
     async findActive() {
-        if (isMongoConnected()) {
-            return Threat.find({ status: { $ne: 'resolved' } });
-        }
-        return getMemoryStore().threats.filter((t) => t.status !== 'resolved');
+        const res = await db.query(
+            `SELECT * FROM threats WHERE status <> 'resolved' ORDER BY timestamp DESC`
+        );
+        return res.rows.map(mapThreatRow);
     },
 
-    async countByIp(source_ip) {
-        if (isMongoConnected()) {
-            return Threat.countDocuments({ source_ip });
-        }
-        return getMemoryStore().threats.filter((t) => t.source_ip === source_ip).length;
+    async countByIp(sourceIp) {
+        const res = await db.query(
+            'SELECT COUNT(*)::int AS cnt FROM threats WHERE source_ip = $1',
+            [String(sourceIp || '').trim()]
+        );
+        return Number(res.rows[0]?.cnt || 0);
     },
 
     async create(payload) {
-        if (isMongoConnected()) {
-            return Threat.create(payload);
-        }
-        const store = getMemoryStore();
-        const doc = {
-            _id: generateId(),
-            ...payload,
-            status: payload.status || 'active',
-            dataOrigin: payload.dataOrigin || 'manual',
-            source: payload.source || 'Manual Entry',
-            timestamp: payload.timestamp || new Date().toISOString(),
-        };
-        store.threats.unshift(doc);
-        persistMemoryStore();
-        return doc;
+        const id = newUuid();
+        const now = toIsoDate(payload.timestamp, true);
+        const res = await db.query(
+            `INSERT INTO threats (
+                id, type, severity, source_ip, indicator, indicator_type,
+                lat, lon, country, status, source, data_origin, confidence,
+                malware_family, tags, dedupe_key, first_seen, last_seen, user_id, timestamp
+             ) VALUES (
+                $1, $2, $3, $4, $5, $6,
+                $7, $8, $9, $10, $11, $12, $13,
+                $14, $15::jsonb, $16, $17, $18, $19, $20
+             ) RETURNING *`,
+            [
+                id,
+                payload.type,
+                payload.severity,
+                payload.source_ip,
+                payload.indicator || '',
+                payload.indicatorType || 'ip',
+                Number(payload.lat) || 0,
+                Number(payload.lon) || 0,
+                payload.country || 'Unknown',
+                payload.status || 'active',
+                payload.source || 'Manual Entry',
+                payload.dataOrigin || 'manual',
+                Number(payload.confidence ?? 75),
+                payload.malwareFamily || '',
+                JSON.stringify(Array.isArray(payload.tags) ? payload.tags : []),
+                payload.dedupeKey || null,
+                toIsoDate(payload.firstSeen, false),
+                toIsoDate(payload.lastSeen, false),
+                toNullableUuid(payload.userId),
+                now,
+            ]
+        );
+        return mapThreatRow(res.rows[0]);
     },
 
     async upsertBatchByDedupeKey(items = []) {
         if (!items.length) return { inserted: 0, deduplicated: 0 };
 
-        if (isMongoConnected()) {
+        return db.withTransaction(async (client) => {
             const keys = items.map((i) => i.dedupeKey).filter(Boolean);
-            const existing = await Threat.find({ dedupeKey: { $in: keys } }).select('dedupeKey');
-            const existingSet = new Set(existing.map((e) => e.dedupeKey));
+            const placeholders = keys.map((_, idx) => `$${idx + 1}`).join(', ');
+            const existingRes = keys.length
+                ? await client.query(`SELECT dedupe_key FROM threats WHERE dedupe_key IN (${placeholders})`, keys)
+                : { rows: [] };
+            const existingSet = new Set(existingRes.rows.map((r) => r.dedupe_key));
 
-            const toInsert = [];
+            let inserted = 0;
             let deduplicated = 0;
+
             for (const item of items) {
                 if (item.dedupeKey && existingSet.has(item.dedupeKey)) {
                     deduplicated += 1;
+                    continue;
+                }
+                if (item.dedupeKey) existingSet.add(item.dedupeKey);
+
+                const id = newUuid();
+                const params = [
+                    id,
+                    item.type,
+                    item.severity,
+                    item.source_ip,
+                    item.indicator || '',
+                    item.indicatorType || 'ip',
+                    Number(item.lat) || 0,
+                    Number(item.lon) || 0,
+                    item.country || 'Unknown',
+                    item.status || 'active',
+                    item.source || 'OSINT Feed',
+                    item.dataOrigin || 'live',
+                    Number(item.confidence ?? 75),
+                    item.malwareFamily || '',
+                    JSON.stringify(Array.isArray(item.tags) ? item.tags : []),
+                    item.dedupeKey || null,
+                    toIsoDate(item.firstSeen, false),
+                    toIsoDate(item.lastSeen, false),
+                    toNullableUuid(item.userId),
+                    toIsoDate(item.timestamp, true),
+                ];
+
+                const res = await client.query(
+                    `INSERT INTO threats (
+                        id, type, severity, source_ip, indicator, indicator_type,
+                        lat, lon, country, status, source, data_origin, confidence,
+                        malware_family, tags, dedupe_key, first_seen, last_seen, user_id, timestamp
+                     ) VALUES (
+                        $1, $2, $3, $4, $5, $6,
+                        $7, $8, $9, $10, $11, $12, $13,
+                        $14, $15::jsonb, $16, $17, $18, $19, $20
+                     )
+                     ON CONFLICT (dedupe_key) DO NOTHING
+                     RETURNING id`,
+                    params
+                );
+
+                if (res.rows.length > 0) {
+                    inserted += 1;
                 } else {
-                    if (item.dedupeKey) existingSet.add(item.dedupeKey);
-                    toInsert.push(item);
+                    deduplicated += 1;
                 }
             }
-            if (toInsert.length > 0) {
-                await Threat.insertMany(toInsert, { ordered: false });
-            }
-            return { inserted: toInsert.length, deduplicated };
-        }
 
-        const store = getMemoryStore();
-        const existingSet = new Set(store.threats.map((t) => t.dedupeKey).filter(Boolean));
-        let inserted = 0;
-        let deduplicated = 0;
-
-        for (const item of items) {
-            if (item.dedupeKey && existingSet.has(item.dedupeKey)) {
-                deduplicated += 1;
-                continue;
-            }
-            if (item.dedupeKey) existingSet.add(item.dedupeKey);
-            store.threats.unshift({
-                _id: generateId(),
-                ...item,
-                status: item.status || 'active',
-                timestamp: item.timestamp ? new Date(item.timestamp).toISOString() : new Date().toISOString(),
-            });
-            inserted += 1;
-        }
-
-        if (store.threats.length > 1000) {
-            store.threats.length = 1000;
-        }
-        if (inserted > 0) persistMemoryStore();
-        return { inserted, deduplicated };
+            return { inserted, deduplicated };
+        });
     },
 
     async resolveById(id) {
         if (!isValidId(id)) return { invalidId: true };
-        if (isMongoConnected()) {
-            const threat = await Threat.findById(id);
-            if (!threat) return { notFound: true };
-            threat.status = 'resolved';
-            await threat.save();
-            return { data: threat };
-        }
-        const store = getMemoryStore();
-        const threat = store.threats.find((t) => t._id === id);
-        if (!threat) return { notFound: true };
-        threat.status = 'resolved';
-        persistMemoryStore();
-        return { data: threat };
+        const trimmed = id.trim();
+        const whereSql = isUuid(trimmed) ? 'id = $1' : 'legacy_mongo_id = $1';
+        const res = await db.query(
+            `UPDATE threats SET status = 'resolved' WHERE ${whereSql} RETURNING *`,
+            [trimmed]
+        );
+        if (!res.rows.length) return { notFound: true };
+        return { data: mapThreatRow(res.rows[0]) };
     },
 
     async deleteById(id) {
         if (!isValidId(id)) return { invalidId: true };
-        if (isMongoConnected()) {
-            const threat = await Threat.findById(id);
-            if (!threat) return { notFound: true };
-            await threat.deleteOne();
-            return { data: threat };
-        }
-        const store = getMemoryStore();
-        const idx = store.threats.findIndex((t) => t._id === id);
-        if (idx === -1) return { notFound: true };
-        const [removed] = store.threats.splice(idx, 1);
-        persistMemoryStore();
-        return { data: removed };
+        const trimmed = id.trim();
+        const whereSql = isUuid(trimmed) ? 'id = $1' : 'legacy_mongo_id = $1';
+        const res = await db.query(`DELETE FROM threats WHERE ${whereSql} RETURNING *`, [trimmed]);
+        if (!res.rows.length) return { notFound: true };
+        return { data: mapThreatRow(res.rows[0]) };
     },
 
     async resolveActiveByIp(ip) {
-        if (isMongoConnected()) {
-            await Threat.updateMany({ source_ip: ip, status: 'active' }, { $set: { status: 'resolved' } });
-            return;
-        }
-        const store = getMemoryStore();
-        let changed = false;
-        store.threats.forEach((t) => {
-            if (t.source_ip === ip && t.status === 'active') {
-                t.status = 'resolved';
-                changed = true;
-            }
-        });
-        if (changed) persistMemoryStore();
+        await db.query(
+            `UPDATE threats SET status = 'resolved' WHERE source_ip = $1 AND status = 'active'`,
+            [String(ip || '').trim()]
+        );
     },
 };
 
 const vulnerabilities = {
     async findAll() {
-        if (isMongoConnected()) {
-            return Vulnerability.find().sort({ createdAt: -1 });
-        }
-        return [...getMemoryStore().vulnerabilities].sort(
-            (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-        );
+        const res = await db.query('SELECT * FROM vulnerabilities ORDER BY created_at DESC');
+        return res.rows.map(mapVulnerabilityRow);
     },
 
     async create(payload) {
-        if (isMongoConnected()) {
-            return Vulnerability.create(payload);
-        }
-        const store = getMemoryStore();
-        const doc = {
-            _id: generateId(),
-            ...payload,
-            status: payload.status || 'pending',
-            createdAt: new Date().toISOString(),
-        };
-        store.vulnerabilities.unshift(doc);
-        persistMemoryStore();
-        return doc;
+        const id = newUuid();
+        const res = await db.query(
+            `INSERT INTO vulnerabilities (
+                id, system_name, weakness_type, risk_level, score, description, status, reported_by
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             RETURNING *`,
+            [
+                id,
+                payload.system_name,
+                payload.weakness_type,
+                payload.risk_level,
+                Number(payload.score ?? 7.5),
+                payload.description || '',
+                payload.status || 'pending',
+                toNullableUuid(payload.reportedBy),
+            ]
+        );
+        return mapVulnerabilityRow(res.rows[0]);
     },
 
     async resolveById(id) {
         if (!isValidId(id)) return { invalidId: true };
-        if (isMongoConnected()) {
-            const vuln = await Vulnerability.findById(id);
-            if (!vuln) return { notFound: true };
-            vuln.status = 'mitigated';
-            await vuln.save();
-            return { data: vuln };
-        }
-        const store = getMemoryStore();
-        const vuln = store.vulnerabilities.find((v) => v._id === id);
-        if (!vuln) return { notFound: true };
-        vuln.status = 'mitigated';
-        persistMemoryStore();
-        return { data: vuln };
+        const trimmed = id.trim();
+        const whereSql = isUuid(trimmed) ? 'id = $1' : 'legacy_mongo_id = $1';
+        const res = await db.query(
+            `UPDATE vulnerabilities SET status = 'mitigated' WHERE ${whereSql} RETURNING *`,
+            [trimmed]
+        );
+        if (!res.rows.length) return { notFound: true };
+        return { data: mapVulnerabilityRow(res.rows[0]) };
     },
 };
 
@@ -527,218 +524,297 @@ const cves = {
     async upsertBatch(items = []) {
         if (!items.length) return { inserted: 0, updated: 0 };
 
-        if (isMongoConnected()) {
-            const ops = items.map((item) => ({
-                updateOne: {
-                    filter: { cveId: item.cveId },
-                    update: { $set: { ...item, updatedAt: new Date() } },
-                    upsert: true,
-                },
-            }));
-            const res = await CveRecord.bulkWrite(ops, { ordered: false });
-            return { inserted: res.upsertedCount || 0, updated: res.modifiedCount || 0 };
-        }
+        return db.withTransaction(async (client) => {
+            const cveIds = items.map((i) => i.cveId).filter(Boolean);
+            const placeholders = cveIds.map((_, idx) => `$${idx + 1}`).join(', ');
+            const existingRes = cveIds.length
+                ? await client.query(`SELECT cve_id FROM cve_records WHERE cve_id IN (${placeholders})`, cveIds)
+                : { rows: [] };
+            const existingSet = new Set(existingRes.rows.map((r) => r.cve_id));
 
-        const store = getMemoryStore();
-        const byId = new Map(store.cves.map((c) => [c.cveId, c]));
-        let inserted = 0;
-        let updated = 0;
+            let inserted = 0;
+            let updated = 0;
 
-        for (const item of items) {
-            const existing = byId.get(item.cveId);
-            if (existing) {
-                Object.assign(existing, item, { updatedAt: new Date().toISOString() });
-                updated += 1;
-            } else {
-                const doc = {
-                    _id: generateId(),
-                    ...item,
-                    updatedAt: new Date().toISOString(),
-                };
-                store.cves.unshift(doc);
-                byId.set(item.cveId, doc);
-                inserted += 1;
+            for (const item of items) {
+                const isExisting = existingSet.has(item.cveId);
+                await client.query(
+                    `INSERT INTO cve_records (
+                        id, cve_id, title, description, cvss_score, severity,
+                        published_at, last_modified_at, is_kev, kev_vendor, kev_product,
+                        kev_due_date, required_action, ransomware_use, source, data_origin,
+                        cve_references, updated_at
+                     ) VALUES (
+                        $1, $2, $3, $4, $5, $6,
+                        $7, $8, $9, $10, $11,
+                        $12, $13, $14, $15, $16,
+                        $17::jsonb, NOW()
+                     )
+                     ON CONFLICT (cve_id) DO UPDATE SET
+                        title = EXCLUDED.title,
+                        description = EXCLUDED.description,
+                        cvss_score = COALESCE(EXCLUDED.cvss_score, cve_records.cvss_score),
+                        severity = CASE WHEN EXCLUDED.severity = 'unknown' THEN cve_records.severity ELSE EXCLUDED.severity END,
+                        published_at = COALESCE(EXCLUDED.published_at, cve_records.published_at),
+                        last_modified_at = COALESCE(EXCLUDED.last_modified_at, cve_records.last_modified_at),
+                        is_kev = (cve_records.is_kev OR EXCLUDED.is_kev),
+                        kev_vendor = CASE WHEN EXCLUDED.kev_vendor <> '' THEN EXCLUDED.kev_vendor ELSE cve_records.kev_vendor END,
+                        kev_product = CASE WHEN EXCLUDED.kev_product <> '' THEN EXCLUDED.kev_product ELSE cve_records.kev_product END,
+                        kev_due_date = CASE WHEN EXCLUDED.kev_due_date <> '' THEN EXCLUDED.kev_due_date ELSE cve_records.kev_due_date END,
+                        required_action = CASE WHEN EXCLUDED.required_action <> '' THEN EXCLUDED.required_action ELSE cve_records.required_action END,
+                        ransomware_use = CASE WHEN EXCLUDED.ransomware_use <> 'Unknown' THEN EXCLUDED.ransomware_use ELSE cve_records.ransomware_use END,
+                        source = EXCLUDED.source,
+                        data_origin = EXCLUDED.data_origin,
+                        cve_references = EXCLUDED.cve_references,
+                        updated_at = NOW()`,
+                    [
+                        newUuid(),
+                        item.cveId,
+                        item.title || '',
+                        item.description || '',
+                        item.cvssScore ?? null,
+                        item.severity || 'unknown',
+                        toIsoDate(item.publishedAt, false),
+                        toIsoDate(item.lastModifiedAt, false),
+                        Boolean(item.isKev),
+                        item.kevVendor || '',
+                        item.kevProduct || '',
+                        item.kevDueDate || '',
+                        item.requiredAction || '',
+                        item.ransomwareUse || 'Unknown',
+                        item.source || 'NVD',
+                        item.dataOrigin || 'live',
+                        JSON.stringify(Array.isArray(item.references) ? item.references : []),
+                    ]
+                );
+
+                if (isExisting) {
+                    updated += 1;
+                } else {
+                    existingSet.add(item.cveId);
+                    inserted += 1;
+                }
             }
-        }
 
-        if (store.cves.length > 500) {
-            store.cves.length = 500;
-        }
-        persistMemoryStore();
-        return { inserted, updated };
+            return { inserted, updated };
+        });
     },
 
     async findFiltered({ kevOnly, severity, q, limit = 100 } = {}) {
         const parsedLimit = Math.min(Math.max(Number(limit) || 100, 1), 300);
+        const clauses = [];
+        const params = [];
 
-        if (isMongoConnected()) {
-            const query = {};
-            if (kevOnly === true || kevOnly === 'true') query.isKev = true;
-            if (severity) query.severity = String(severity).toLowerCase();
-            if (q) {
-                const escaped = String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                const regex = new RegExp(escaped, 'i');
-                query.$or = [
-                    { cveId: regex },
-                    { title: regex },
-                    { description: regex },
-                    { kevVendor: regex },
-                    { kevProduct: regex },
-                ];
-            }
-            return CveRecord.find(query)
-                .sort({ isKev: -1, lastModifiedAt: -1, updatedAt: -1 })
-                .limit(parsedLimit);
+        if (kevOnly === true || kevOnly === 'true') {
+            clauses.push('is_kev = TRUE');
         }
-
-        let list = [...getMemoryStore().cves];
-        if (kevOnly === true || kevOnly === 'true') list = list.filter((c) => c.isKev);
-        if (severity) list = list.filter((c) => c.severity === String(severity).toLowerCase());
+        if (severity) {
+            params.push(String(severity).toLowerCase());
+            clauses.push(`severity = $${params.length}`);
+        }
         if (q) {
-            const needle = String(q).toLowerCase();
-            list = list.filter(
-                (c) =>
-                    (c.cveId || '').toLowerCase().includes(needle) ||
-                    (c.title || '').toLowerCase().includes(needle) ||
-                    (c.description || '').toLowerCase().includes(needle) ||
-                    (c.kevVendor || '').toLowerCase().includes(needle) ||
-                    (c.kevProduct || '').toLowerCase().includes(needle)
+            params.push(`%${String(q).trim()}%`);
+            const idx = params.length;
+            clauses.push(
+                `(cve_id ILIKE $${idx} OR title ILIKE $${idx} OR description ILIKE $${idx} OR kev_vendor ILIKE $${idx} OR kev_product ILIKE $${idx})`
             );
         }
-        list.sort((a, b) => {
-            if (Boolean(b.isKev) !== Boolean(a.isKev)) return b.isKev ? 1 : -1;
-            return new Date(b.lastModifiedAt || b.updatedAt) - new Date(a.lastModifiedAt || a.updatedAt);
-        });
-        return list.slice(0, parsedLimit);
+
+        const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+        params.push(parsedLimit);
+        const res = await db.query(
+            `SELECT * FROM cve_records ${whereSql}
+             ORDER BY is_kev DESC, last_modified_at DESC NULLS LAST, updated_at DESC
+             LIMIT $${params.length}`,
+            params
+        );
+        return res.rows.map(mapCveRow);
     },
 };
 
 const feeds = {
     async upsertStatus(statusDoc) {
-        if (isMongoConnected()) {
-            return FeedStatus.findOneAndUpdate(
-                { feedId: statusDoc.feedId },
-                { $set: statusDoc },
-                { upsert: true, new: true }
-            );
-        }
-        const store = getMemoryStore();
-        const idx = store.feedStatuses.findIndex((f) => f.feedId === statusDoc.feedId);
-        if (idx >= 0) {
-            store.feedStatuses[idx] = { ...store.feedStatuses[idx], ...statusDoc };
-        } else {
-            store.feedStatuses.push({ _id: generateId(), ...statusDoc });
-        }
-        persistMemoryStore();
-        return statusDoc;
+        const res = await db.query(
+            `INSERT INTO feed_statuses (
+                id, feed_id, name, provider, category, requires_key, configured, status,
+                last_attempt_at, last_success_at, last_error, items_fetched,
+                items_inserted, items_deduplicated, refresh_interval_minutes
+             ) VALUES (
+                $1, $2, $3, $4, $5, $6, $7, $8,
+                $9, $10, $11, $12,
+                $13, $14, $15
+             )
+             ON CONFLICT (feed_id) DO UPDATE SET
+                name = EXCLUDED.name,
+                provider = EXCLUDED.provider,
+                category = EXCLUDED.category,
+                requires_key = EXCLUDED.requires_key,
+                configured = EXCLUDED.configured,
+                status = EXCLUDED.status,
+                last_attempt_at = EXCLUDED.last_attempt_at,
+                last_success_at = COALESCE(EXCLUDED.last_success_at, feed_statuses.last_success_at),
+                last_error = EXCLUDED.last_error,
+                items_fetched = EXCLUDED.items_fetched,
+                items_inserted = EXCLUDED.items_inserted,
+                items_deduplicated = EXCLUDED.items_deduplicated,
+                refresh_interval_minutes = EXCLUDED.refresh_interval_minutes
+             RETURNING *`,
+            [
+                newUuid(),
+                statusDoc.feedId,
+                statusDoc.name,
+                statusDoc.provider,
+                statusDoc.category || 'ioc',
+                Boolean(statusDoc.requiresKey),
+                statusDoc.configured !== undefined ? Boolean(statusDoc.configured) : true,
+                statusDoc.status || 'idle',
+                toIsoDate(statusDoc.lastAttemptAt, false),
+                toIsoDate(statusDoc.lastSuccessAt, false),
+                statusDoc.lastError || '',
+                Number(statusDoc.itemsFetched || 0),
+                Number(statusDoc.itemsInserted || 0),
+                Number(statusDoc.itemsDeduplicated || 0),
+                Number(statusDoc.refreshIntervalMinutes || 30),
+            ]
+        );
+        return mapFeedRow(res.rows[0]);
     },
 
     async getAllStatuses() {
-        if (isMongoConnected()) {
-            return FeedStatus.find().sort({ feedId: 1 });
-        }
-        return [...getMemoryStore().feedStatuses].sort((a, b) => a.feedId.localeCompare(b.feedId));
+        const res = await db.query('SELECT * FROM feed_statuses ORDER BY feed_id ASC');
+        return res.rows.map(mapFeedRow);
     },
 };
 
 const logs = {
     async findRecent(limit = 100) {
-        if (isMongoConnected()) {
-            return Log.find().sort({ time: -1 }).limit(limit);
-        }
-        return [...getMemoryStore().logs]
-            .sort((a, b) => new Date(b.time) - new Date(a.time))
-            .slice(0, limit);
+        const parsedLimit = Math.min(Math.max(Number(limit) || 100, 1), 500);
+        const res = await db.query(
+            'SELECT * FROM activity_logs ORDER BY time DESC LIMIT $1',
+            [parsedLimit]
+        );
+        return res.rows.map(mapLogRow);
     },
 
     async create({ activity, status = 'SUCCESS', actor = 'system', level = 'info', userId }) {
-        if (isMongoConnected()) {
-            return Log.create({ activity, status, actor, level, userId });
-        }
-        const store = getMemoryStore();
-        const doc = {
-            _id: generateId(),
-            activity,
-            status,
-            actor,
-            level,
-            userId,
-            time: new Date().toISOString(),
-        };
-        store.logs.unshift(doc);
-        if (store.logs.length > 500) {
-            store.logs.length = 500;
-        }
-        persistMemoryStore();
-        return doc;
+        const id = newUuid();
+        const res = await db.query(
+            `INSERT INTO activity_logs (id, activity, status, actor, level, user_id)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING *`,
+            [id, activity, status, actor || 'system', level || 'info', toNullableUuid(userId)]
+        );
+        return mapLogRow(res.rows[0]);
     },
 };
 
 const predictions = {
     async create(payload) {
-        if (isMongoConnected()) {
-            return Prediction.create({
-                ...payload,
-                predictedAt: payload.predictedAt ? new Date(payload.predictedAt) : new Date(),
-            });
-        }
-        const store = getMemoryStore();
-        const doc = {
-            _id: generateId(),
-            ...payload,
-            predictedAt: payload.predictedAt || new Date().toISOString(),
-            createdAt: new Date().toISOString(),
-        };
-        store.predictions.unshift(doc);
-        if (store.predictions.length > 300) {
-            store.predictions.length = 300;
-        }
-        persistMemoryStore();
-        return doc;
+        const id = newUuid();
+        const res = await db.query(
+            `INSERT INTO predictions (
+                id, target_type, target_value, cve_id, prediction_category,
+                probability, risk_level, model_name, model_version,
+                top_contributing_features, threat_family, anomaly,
+                explanation, recommended_action, predicted_at, requested_by, user_id
+             ) VALUES (
+                $1, $2, $3, $4, $5,
+                $6, $7, $8, $9,
+                $10::jsonb, $11::jsonb, $12::jsonb,
+                $13, $14, $15, $16, $17
+             ) RETURNING *`,
+            [
+                id,
+                payload.targetType,
+                payload.targetValue,
+                payload.cveId || null,
+                payload.predictionCategory,
+                Number(payload.probability),
+                payload.riskLevel,
+                payload.modelName,
+                payload.modelVersion,
+                JSON.stringify(payload.topContributingFeatures || []),
+                payload.threatFamily ? JSON.stringify(payload.threatFamily) : null,
+                payload.anomaly ? JSON.stringify(payload.anomaly) : null,
+                payload.explanation,
+                payload.recommendedAction,
+                toIsoDate(payload.predictedAt, true),
+                payload.requestedBy || 'system',
+                toNullableUuid(payload.userId),
+            ]
+        );
+        return mapPredictionRow(res.rows[0]);
     },
 
     async findRecent(limit = 50) {
         const parsedLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
-        if (isMongoConnected()) {
-            return Prediction.find().sort({ predictedAt: -1, createdAt: -1 }).limit(parsedLimit);
-        }
-        return [...getMemoryStore().predictions]
-            .sort((a, b) => new Date(b.predictedAt || b.createdAt) - new Date(a.predictedAt || a.createdAt))
-            .slice(0, parsedLimit);
+        const res = await db.query(
+            'SELECT * FROM predictions ORDER BY predicted_at DESC, created_at DESC LIMIT $1',
+            [parsedLimit]
+        );
+        return res.rows.map(mapPredictionRow);
     },
 };
+
+async function hydrateIncident(client, incidentRow) {
+    if (!incidentRow) return null;
+    const [notesRes, timelineRes] = await Promise.all([
+        client.query('SELECT * FROM incident_notes WHERE incident_id = $1 ORDER BY created_at ASC', [incidentRow.id]),
+        client.query('SELECT * FROM incident_timeline WHERE incident_id = $1 ORDER BY created_at ASC', [incidentRow.id]),
+    ]);
+    return mapIncidentRow(incidentRow, notesRes.rows, timelineRes.rows);
+}
 
 const incidents = {
     async findAll({ status, severity, q } = {}) {
         const sevRank = { critical: 4, high: 3, medium: 2, low: 1 };
         const closedSet = new Set(['resolved', 'closed']);
 
-        let list;
-        if (isMongoConnected()) {
-            const query = {};
-            if (status) query.status = String(status).toLowerCase();
-            if (severity) query.severity = String(severity).toLowerCase();
-            if (q) {
-                const escaped = String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                const regex = new RegExp(escaped, 'i');
-                query.$or = [{ caseNumber: regex }, { title: regex }, { linkedIndicator: regex }, { description: regex }];
-            }
-            list = await Incident.find(query).limit(200);
-        } else {
-            list = [...getMemoryStore().incidents];
-            if (status) list = list.filter((i) => i.status === String(status).toLowerCase());
-            if (severity) list = list.filter((i) => i.severity === String(severity).toLowerCase());
-            if (q) {
-                const needle = String(q).toLowerCase();
-                list = list.filter((i) =>
-                    [i.caseNumber, i.title, i.linkedIndicator, i.description]
-                        .filter(Boolean)
-                        .some((v) => String(v).toLowerCase().includes(needle))
-                );
-            }
+        const clauses = [];
+        const params = [];
+        if (status) {
+            params.push(String(status).toLowerCase());
+            clauses.push(`status = $${params.length}`);
+        }
+        if (severity) {
+            params.push(String(severity).toLowerCase());
+            clauses.push(`severity = $${params.length}`);
+        }
+        if (q) {
+            params.push(`%${String(q).trim()}%`);
+            const idx = params.length;
+            clauses.push(
+                `(case_number ILIKE $${idx} OR title ILIKE $${idx} OR linked_indicator ILIKE $${idx} OR description ILIKE $${idx})`
+            );
         }
 
-        return list.sort((a, b) => {
+        const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+        const incRes = await db.query(`SELECT * FROM incidents ${whereSql} LIMIT 200`, params);
+        const rows = incRes.rows;
+        if (!rows.length) return [];
+
+        const ids = rows.map((r) => r.id);
+        const idPlaceholders = ids.map((_, idx) => `$${idx + 1}`).join(', ');
+        const [notesRes, timelineRes] = await Promise.all([
+            db.query(`SELECT * FROM incident_notes WHERE incident_id IN (${idPlaceholders}) ORDER BY created_at ASC`, ids),
+            db.query(`SELECT * FROM incident_timeline WHERE incident_id IN (${idPlaceholders}) ORDER BY created_at ASC`, ids),
+        ]);
+
+        const notesByInc = new Map();
+        for (const n of notesRes.rows) {
+            if (!notesByInc.has(n.incident_id)) notesByInc.set(n.incident_id, []);
+            notesByInc.get(n.incident_id).push(n);
+        }
+        const timelineByInc = new Map();
+        for (const t of timelineRes.rows) {
+            if (!timelineByInc.has(t.incident_id)) timelineByInc.set(t.incident_id, []);
+            timelineByInc.get(t.incident_id).push(t);
+        }
+
+        const hydrated = rows.map((r) =>
+            mapIncidentRow(r, notesByInc.get(r.id) || [], timelineByInc.get(r.id) || [])
+        );
+
+        return hydrated.sort((a, b) => {
             const aClosed = closedSet.has(a.status) ? 1 : 0;
             const bClosed = closedSet.has(b.status) ? 1 : 0;
             if (aClosed !== bClosed) return aClosed - bClosed;
@@ -749,131 +825,146 @@ const incidents = {
     },
 
     async create(payload) {
-        if (isMongoConnected()) {
-            return Incident.create(payload);
-        }
-        const store = getMemoryStore();
-        const now = new Date().toISOString();
-        const doc = {
-            _id: generateId(),
-            ...payload,
-            createdAt: now,
-            updatedAt: now,
-        };
-        store.incidents.unshift(doc);
-        persistMemoryStore();
-        return doc;
+        return db.withTransaction(async (client) => {
+            const id = newUuid();
+            const incRes = await client.query(
+                `INSERT INTO incidents (
+                    id, case_number, title, description, severity, priority_score, status,
+                    linked_indicator, linked_threat_id, source, assigned_to,
+                    mitre_techniques, recommended_actions, pending_containment_action, created_by
+                 ) VALUES (
+                    $1, $2, $3, $4, $5, $6, $7,
+                    $8, $9, $10, $11,
+                    $12::jsonb, $13::jsonb, $14::jsonb, $15
+                 ) RETURNING *`,
+                [
+                    id,
+                    payload.caseNumber,
+                    payload.title,
+                    payload.description || '',
+                    payload.severity || 'medium',
+                    Number(payload.priorityScore ?? 50),
+                    payload.status || 'open',
+                    payload.linkedIndicator || '',
+                    payload.linkedThreatId || '',
+                    payload.source || 'Manual Investigation',
+                    payload.assignedTo || 'unassigned',
+                    JSON.stringify(payload.mitreTechniques || []),
+                    JSON.stringify(payload.recommendedActions || []),
+                    JSON.stringify(payload.pendingContainmentAction || {}),
+                    payload.createdBy || 'system',
+                ]
+            );
+
+            for (const ev of payload.timeline || []) {
+                await client.query(
+                    `INSERT INTO incident_timeline (id, incident_id, event_type, message, actor, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6)`,
+                    [newUuid(), id, ev.eventType || 'created', ev.message, ev.actor || 'system', toIsoDate(ev.createdAt, true)]
+                );
+            }
+
+            return hydrateIncident(client, incRes.rows[0]);
+        });
     },
 
     async addNote(id, { author, content }) {
         if (!isValidId(id)) return { invalidId: true };
-        const now = new Date().toISOString();
-        const note = { _id: generateId(), author, content, createdAt: now };
-        const event = {
-            _id: generateId(),
-            eventType: 'note_added',
-            message: `Analyst note added: "${content.slice(0, 120)}${content.length > 120 ? '...' : ''}"`,
-            actor: author,
-            createdAt: now,
-        };
+        const trimmed = id.trim();
+        const whereSql = isUuid(trimmed) ? 'id = $1' : 'legacy_mongo_id = $1';
 
-        if (isMongoConnected()) {
-            const doc = await Incident.findByIdAndUpdate(
-                id,
-                { $push: { notes: note, timeline: event } },
-                { new: true }
+        return db.withTransaction(async (client) => {
+            const incRes = await client.query(`SELECT * FROM incidents WHERE ${whereSql} LIMIT 1`, [trimmed]);
+            if (!incRes.rows.length) return { notFound: true };
+            const inc = incRes.rows[0];
+
+            await client.query(
+                `INSERT INTO incident_notes (id, incident_id, author, content) VALUES ($1, $2, $3, $4)`,
+                [newUuid(), inc.id, author, content]
             );
-            return doc ? { data: doc } : { notFound: true };
-        }
-
-        const store = getMemoryStore();
-        const inc = store.incidents.find((i) => i._id === id);
-        if (!inc) return { notFound: true };
-        inc.notes = Array.isArray(inc.notes) ? [...inc.notes, note] : [note];
-        inc.timeline = Array.isArray(inc.timeline) ? [...inc.timeline, event] : [event];
-        inc.updatedAt = now;
-        persistMemoryStore();
-        return { data: inc };
+            await client.query(
+                `INSERT INTO incident_timeline (id, incident_id, event_type, message, actor) VALUES ($1, $2, $3, $4, $5)`,
+                [
+                    newUuid(),
+                    inc.id,
+                    'note_added',
+                    `Analyst note added: "${content.slice(0, 120)}${content.length > 120 ? '...' : ''}"`,
+                    author,
+                ]
+            );
+            const updatedRes = await client.query(
+                `UPDATE incidents SET updated_at = NOW() WHERE id = $1 RETURNING *`,
+                [inc.id]
+            );
+            return { data: await hydrateIncident(client, updatedRes.rows[0]) };
+        });
     },
 
     async updateStatus(id, { status, actor }) {
         if (!isValidId(id)) return { invalidId: true };
-        const now = new Date().toISOString();
-        const event = {
-            _id: generateId(),
-            eventType: 'status_change',
-            message: `Status transitioned to "${status}".`,
-            actor,
-            createdAt: now,
-        };
+        const trimmed = id.trim();
+        const whereSql = isUuid(trimmed) ? 'id = $1' : 'legacy_mongo_id = $1';
 
-        if (isMongoConnected()) {
-            const doc = await Incident.findByIdAndUpdate(
-                id,
-                { $set: { status }, $push: { timeline: event } },
-                { new: true }
+        return db.withTransaction(async (client) => {
+            const incRes = await client.query(
+                `UPDATE incidents SET status = $2, updated_at = NOW() WHERE ${whereSql} RETURNING *`,
+                [trimmed, status]
             );
-            return doc ? { data: doc } : { notFound: true };
-        }
+            if (!incRes.rows.length) return { notFound: true };
+            const inc = incRes.rows[0];
 
-        const store = getMemoryStore();
-        const inc = store.incidents.find((i) => i._id === id);
-        if (!inc) return { notFound: true };
-        inc.status = status;
-        inc.timeline = Array.isArray(inc.timeline) ? [...inc.timeline, event] : [event];
-        inc.updatedAt = now;
-        persistMemoryStore();
-        return { data: inc };
+            await client.query(
+                `INSERT INTO incident_timeline (id, incident_id, event_type, message, actor) VALUES ($1, $2, $3, $4, $5)`,
+                [newUuid(), inc.id, 'status_change', `Status transitioned to "${status}".`, actor]
+            );
+            return { data: await hydrateIncident(client, inc) };
+        });
     },
 
     async approveAction(id, { actor }) {
         if (!isValidId(id)) return { invalidId: true };
-        const now = new Date().toISOString();
-        const event = {
-            _id: generateId(),
-            eventType: 'action_approved',
-            message: `Administrator (${actor}) approved simulated containment action; case marked contained.`,
-            actor,
-            createdAt: now,
-        };
+        const trimmed = id.trim();
+        const whereSql = isUuid(trimmed) ? 'id = $1' : 'legacy_mongo_id = $1';
 
-        if (isMongoConnected()) {
-            const doc = await Incident.findByIdAndUpdate(
-                id,
-                {
-                    $set: {
-                        status: 'contained',
-                        'pendingContainmentAction.executed': true,
-                        'pendingContainmentAction.approvedBy': actor,
-                        'pendingContainmentAction.approvedAt': new Date(now),
-                    },
-                    $push: { timeline: event },
-                },
-                { new: true }
+        return db.withTransaction(async (client) => {
+            const findRes = await client.query(`SELECT * FROM incidents WHERE ${whereSql} LIMIT 1`, [trimmed]);
+            if (!findRes.rows.length) return { notFound: true };
+            const inc = findRes.rows[0];
+
+            const nextPending = {
+                ...(inc.pending_containment_action || {}),
+                requiresAdminApproval: true,
+                executed: true,
+                approvedBy: actor,
+                approvedAt: new Date().toISOString(),
+            };
+
+            const updatedRes = await client.query(
+                `UPDATE incidents
+                 SET status = 'contained', pending_containment_action = $2::jsonb, updated_at = NOW()
+                 WHERE id = $1
+                 RETURNING *`,
+                [inc.id, JSON.stringify(nextPending)]
             );
-            return doc ? { data: doc } : { notFound: true };
-        }
 
-        const store = getMemoryStore();
-        const inc = store.incidents.find((i) => i._id === id);
-        if (!inc) return { notFound: true };
-        inc.status = 'contained';
-        inc.pendingContainmentAction = {
-            ...(inc.pendingContainmentAction || {}),
-            requiresAdminApproval: true,
-            executed: true,
-            approvedBy: actor,
-            approvedAt: now,
-        };
-        inc.timeline = Array.isArray(inc.timeline) ? [...inc.timeline, event] : [event];
-        inc.updatedAt = now;
-        persistMemoryStore();
-        return { data: inc };
+            await client.query(
+                `INSERT INTO incident_timeline (id, incident_id, event_type, message, actor) VALUES ($1, $2, $3, $4, $5)`,
+                [
+                    newUuid(),
+                    inc.id,
+                    'action_approved',
+                    `Administrator (${actor}) approved simulated containment action; case marked contained.`,
+                    actor,
+                ]
+            );
+            return { data: await hydrateIncident(client, updatedRes.rows[0]) };
+        });
     },
 };
 
 module.exports = {
-    isMongoConnected,
+    isDatabaseConnected,
+    isMongoConnected: isDatabaseConnected,
     users,
     threats,
     vulnerabilities,

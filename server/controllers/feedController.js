@@ -26,7 +26,7 @@ exports.getFeedStatus = async (req, res) => {
         });
 
         return res.status(200).json({
-            databaseMode: dataStore.isMongoConnected() ? 'mongodb' : 'standalone-fallback',
+            databaseMode: dataStore.isDatabaseConnected() ? 'postgresql' : 'disconnected',
             feeds: statuses,
         });
     } catch (err) {

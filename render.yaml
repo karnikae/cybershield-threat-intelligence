@@ -4,13 +4,13 @@ services:
     runtime: node
     rootDir: server
     buildCommand: npm install
-    startCommand: node server.js
+    startCommand: npm start
     envVars:
       - key: PORT
         value: 5000
-      - key: MONGO_URI
-        sync: false # Set this manually in the Render dashboard
+      - key: DATABASE_URL
+        sync: false # Set this to your Render PostgreSQL Internal Database URL
       - key: JWT_SECRET
         sync: false # Set this manually in the Render dashboard
       - key: FRONTEND_URL
-        value: https://cybershield-threat-intelligence-henna.vercel.app
+        value: https://cybershield-threat-intelligence-awn.vercel.app

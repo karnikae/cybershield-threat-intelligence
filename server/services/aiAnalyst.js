@@ -465,7 +465,7 @@ async function generateThreatReport({ requestedBy = 'analyst' } = {}) {
         `# CyberShield Threat Intelligence & Incident Report`,
         `- **Generated At (UTC)**: ${generatedAt}`,
         `- **Requested By**: ${requestedBy}`,
-        `- **Datastore Mode**: ${dataStore.isMongoConnected() ? 'MongoDB Atlas' : 'Standalone Fallback Store'}`,
+        `- **Datastore Mode**: ${dataStore.isDatabaseConnected() ? 'PostgreSQL' : 'Database Disconnected'}`,
         ``,
         `## 1. Executive Summary`,
         `- **Stored Threat Indicators**: ${overview.summary.totalThreats} (${overview.summary.liveThreats} from live OSINT feeds)`,

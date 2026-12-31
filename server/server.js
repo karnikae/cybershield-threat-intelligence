@@ -3,7 +3,8 @@ const cors = require('cors');
 const helmet = require('helmet');
 const dotenv = require('dotenv');
 
-const connectDB = require('./config/db');
+const db = require('./db/pool');
+const { runMigrations } = require('./db/migrate');
 const dataStore = require('./utils/dataStore');
 const { startFeedScheduler } = require('./services/feedCollector');
 const {
@@ -63,7 +64,43 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '100kb' }));
-app.use('/api', apiLimiter, rejectNoSqlOperators);
+// Health & Root Routes (always reachable so load balancers / Render detect DB state safely)
+app.get('/', (req, res) => {
+    res.send('Cybersecurity Threat Intelligence System API is running...');
+});
+
+app.get('/api/health', async (req, res) => {
+    let healthy = db.isDatabaseConnected() && dbMigrationsApplied;
+    if (!healthy && db.getConnectionStatus().configured) {
+        healthy = await ensureDatabaseReady();
+    }
+    res.status(healthy ? 200 : 503).json({
+        status: healthy ? 'ok' : 'degraded',
+        service: 'cybershield-api',
+        database: healthy ? 'postgresql' : 'disconnected',
+        uptimeSeconds: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+    });
+});
+
+// Fail safely if PostgreSQL is unavailable, with lazy reconnection attempt on recovery
+const requireDatabase = async (req, res, next) => {
+    if (req.path === '/health') return next();
+    if (db.isDatabaseConnected() && dbMigrationsApplied) {
+        return next();
+    }
+    if (db.getConnectionStatus().configured) {
+        const recovered = await ensureDatabaseReady();
+        if (recovered) {
+            return next();
+        }
+    }
+    return res.status(503).json({
+        message: 'PostgreSQL database is currently unavailable. Verify DATABASE_URL and database connectivity.',
+    });
+};
+
+app.use('/api', apiLimiter, rejectNoSqlOperators, requireDatabase);
 
 // Routes
 app.use('/api/auth', authLimiter, authRoutes);
@@ -75,21 +112,6 @@ app.use('/api/ml', protect, computeLimiter, mlRoutes);
 app.use('/api/intel', protect, intelRoutes);
 app.use('/api/analyst', protect, computeLimiter, analystRoutes);
 app.use('/api/incidents', protect, incidentRoutes);
-
-// Health & Root Routes
-app.get('/', (req, res) => {
-    res.send('Cybersecurity Threat Intelligence System API is running...');
-});
-
-app.get('/api/health', (req, res) => {
-    res.json({
-        status: 'ok',
-        service: 'cybershield-api',
-        database: dataStore.isMongoConnected() ? 'mongodb' : 'standalone-fallback',
-        uptimeSeconds: Math.round(process.uptime()),
-        timestamp: new Date().toISOString(),
-    });
-});
 
 // 404 Handler
 app.use((req, res) => {
@@ -107,6 +129,12 @@ app.use((err, req, res, _next) => {
     if (err.type === 'entity.parse.failed') {
         return res.status(400).json({
             message: 'Invalid JSON request body',
+        });
+    }
+
+    if (err.isDbUnavailable || err.statusCode === 503) {
+        return res.status(503).json({
+            message: 'Database service unavailable. Please retry shortly.',
         });
     }
 
@@ -132,13 +160,57 @@ async function bootstrapAdmin() {
     }
 }
 
-connectDB()
-    .then(() => bootstrapAdmin())
-    .finally(() => {
-        app.listen(PORT, () => {
-            console.log(
-                `Server running on port ${PORT} (${dataStore.isMongoConnected() ? 'MongoDB' : 'standalone-fallback'} mode)`
-            );
-            startFeedScheduler();
+let dbMigrationsApplied = false;
+let initInFlight = null;
+
+async function initDatabase() {
+    const conn = await db.checkConnection();
+    if (!conn.connected) {
+        return false;
+    }
+    if (!dbMigrationsApplied) {
+        await runMigrations();
+        await bootstrapAdmin();
+        dbMigrationsApplied = true;
+    }
+    return true;
+}
+
+async function ensureDatabaseReady() {
+    if (db.isDatabaseConnected() && dbMigrationsApplied) {
+        return true;
+    }
+    if (!initInFlight) {
+        initInFlight = initDatabase()
+            .then((ok) => {
+                if (ok && process.env.CYBERSHIELD_NO_LISTEN !== 'true') {
+                    startFeedScheduler();
+                }
+                return ok;
+            })
+            .catch((err) => {
+                console.error('[DB RECONNECT ERROR]', err.message);
+                return false;
+            })
+            .finally(() => {
+                initInFlight = null;
+            });
+    }
+    return initInFlight;
+}
+
+if (require.main === module && process.env.CYBERSHIELD_NO_LISTEN !== 'true') {
+    ensureDatabaseReady()
+        .then((dbReady) => {
+            app.listen(PORT, () => {
+                console.log(
+                    `Server running on port ${PORT} (${dbReady ? 'PostgreSQL' : 'DB-disconnected'} mode)`
+                );
+                if (!dbReady) {
+                    console.warn('[FEEDS] Scheduler waiting for PostgreSQL connection.');
+                }
+            });
         });
-    });
+}
+
+module.exports = { app, bootstrapAdmin, initDatabase, ensureDatabaseReady };

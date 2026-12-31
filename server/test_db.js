@@ -1,15 +1,22 @@
-const mongoose = require('mongoose');
 const dotenv = require('dotenv');
 dotenv.config();
 
-console.log('Testing MongoDB connection to:', process.env.MONGO_URI);
+const { checkConnection, query, closePool } = require('./db/pool');
 
-mongoose.connect(process.env.MONGO_URI)
-    .then(() => {
-        console.log('Successfully connected to MongoDB');
-        process.exit(0);
-    })
-    .catch((err) => {
-        console.error('Failed to connect to MongoDB:', err.message);
+async function testDb() {
+    const conn = await checkConnection();
+    if (!conn.connected) {
+        console.error('Failed to connect to PostgreSQL:', conn.error);
         process.exit(1);
-    });
+    }
+    const ver = await query('SELECT version()');
+    console.log('PostgreSQL Version:', ver.rows[0]?.version);
+    await closePool();
+    process.exit(0);
+}
+
+testDb().catch(async (err) => {
+    console.error('Database check error:', err.message);
+    await closePool();
+    process.exit(1);
+});

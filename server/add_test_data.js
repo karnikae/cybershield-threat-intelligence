@@ -1,22 +1,30 @@
-const mongoose = require('mongoose');
-const Threat = require('./models/Threat');
 const dotenv = require('dotenv');
-
 dotenv.config();
+
+const { checkConnection, closePool } = require('./db/pool');
+const { runMigrations } = require('./db/migrate');
+const dataStore = require('./utils/dataStore');
 
 const addData = async () => {
     try {
-        await mongoose.connect(process.env.MONGO_URI);
-        const newThreat = new Threat({
-            type: "DDoS",
-            severity: "high",
-            source_ip: "192.168.1.1"
+        const conn = await checkConnection();
+        if (!conn.connected) throw new Error(conn.error || 'PostgreSQL unavailable');
+        await runMigrations();
+
+        const threat = await dataStore.threats.create({
+            type: 'DDoS',
+            severity: 'high',
+            source_ip: '192.168.1.1',
+            indicator: '192.168.1.1',
+            source: 'CLI Test Script',
+            dataOrigin: 'manual',
         });
-        await newThreat.save();
-        console.log('Threat added successfully!');
+        console.log('Threat added to PostgreSQL:', threat.id);
+        await closePool();
         process.exit(0);
     } catch (err) {
-        console.error(err);
+        console.error(err.message);
+        await closePool();
         process.exit(1);
     }
 };
