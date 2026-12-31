@@ -87,6 +87,15 @@ export const refreshFeeds = (feedId) =>
     api.post('/feeds/refresh', null, { params: feedId ? { feed: feedId } : undefined });
 export const getCves = (params) => api.get('/feeds/cves', { params });
 
+// AI / Machine Learning Prediction Engine
+export const getMlHealth = () => api.get('/ml/health');
+export const getMlMetrics = () => api.get('/ml/metrics');
+export const getMlHistory = (limit = 30) => api.get('/ml/history', { params: { limit } });
+export const getMlForecast = (horizon = 4) => api.get('/ml/forecast', { params: { horizon } });
+export const predictIndicator = (data) => api.post('/ml/predict/indicator', data);
+export const predictVulnerability = (data) => api.post('/ml/predict/vulnerability', data);
+export const retrainMlModels = (data) => api.post('/ml/retrain', data, { timeout: 120000 });
+
 // Vulnerabilities
 export const getVulnerabilities = () => api.get('/vulnerabilities');
 export const addVulnerability = (data) => api.post('/vulnerabilities', data);

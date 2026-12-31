@@ -11,6 +11,7 @@ const threatRoutes = require('./routes/threatRoutes');
 const logRoutes = require('./routes/logRoutes');
 const vulnerabilityRoutes = require('./routes/vulnerabilityRoutes');
 const feedRoutes = require('./routes/feedRoutes');
+const mlRoutes = require('./routes/mlRoutes');
 const authRoutes = require('./routes/authRoutes');
 const { protect } = require('./middleware/authMiddleware');
 
@@ -71,6 +72,7 @@ app.use('/api/threats', protect, threatRoutes);
 app.use('/api/logs', protect, logRoutes);
 app.use('/api/vulnerabilities', protect, vulnerabilityRoutes);
 app.use('/api/feeds', protect, feedRoutes);
+app.use('/api/ml', protect, mlRoutes);
 
 // Health & Root Routes
 app.get('/', (req, res) => {

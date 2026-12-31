@@ -10,6 +10,7 @@ const Vulnerability = require('../models/Vulnerability');
 const Log = require('../models/Log');
 const FeedStatus = require('../models/FeedStatus');
 const CveRecord = require('../models/CveRecord');
+const Prediction = require('../models/Prediction');
 
 const STORE_FILE = path.join(__dirname, '..', 'data', 'fallback-store.json');
 
@@ -159,6 +160,7 @@ function createInitialMemoryStore() {
         ],
         feedStatuses: [],
         cves: [],
+        predictions: [],
     };
 }
 
@@ -172,6 +174,7 @@ function ensureStoreShape(parsed) {
         logs: Array.isArray(parsed.logs) ? parsed.logs : [],
         feedStatuses: Array.isArray(parsed.feedStatuses) ? parsed.feedStatuses : [],
         cves: Array.isArray(parsed.cves) ? parsed.cves : [],
+        predictions: Array.isArray(parsed.predictions) ? parsed.predictions : [],
     };
 }
 
@@ -668,6 +671,40 @@ const logs = {
     },
 };
 
+const predictions = {
+    async create(payload) {
+        if (isMongoConnected()) {
+            return Prediction.create({
+                ...payload,
+                predictedAt: payload.predictedAt ? new Date(payload.predictedAt) : new Date(),
+            });
+        }
+        const store = getMemoryStore();
+        const doc = {
+            _id: generateId(),
+            ...payload,
+            predictedAt: payload.predictedAt || new Date().toISOString(),
+            createdAt: new Date().toISOString(),
+        };
+        store.predictions.unshift(doc);
+        if (store.predictions.length > 300) {
+            store.predictions.length = 300;
+        }
+        persistMemoryStore();
+        return doc;
+    },
+
+    async findRecent(limit = 50) {
+        const parsedLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+        if (isMongoConnected()) {
+            return Prediction.find().sort({ predictedAt: -1, createdAt: -1 }).limit(parsedLimit);
+        }
+        return [...getMemoryStore().predictions]
+            .sort((a, b) => new Date(b.predictedAt || b.createdAt) - new Date(a.predictedAt || a.createdAt))
+            .slice(0, parsedLimit);
+    },
+};
+
 module.exports = {
     isMongoConnected,
     users,
@@ -676,4 +713,5 @@ module.exports = {
     cves,
     feeds,
     logs,
+    predictions,
 };

@@ -1,0 +1,426 @@
+{
+  "model_version": "v1",
+  "trained_at": "2026-12-31T05:15:59.935392+00:00",
+  "dataset_fetched_at": "2026-12-31T05:13:21.704975+00:00",
+  "datasets": [
+    {
+      "id": "opendns_top_domains",
+      "provider": "Cisco OpenDNS Public Domain Lists",
+      "license": "Public GitHub repository (opendns/public-domain-lists)",
+      "status": "downloaded"
+    },
+    {
+      "id": "opendns_random_domains",
+      "provider": "Cisco OpenDNS Public Domain Lists",
+      "license": "Public GitHub repository (opendns/public-domain-lists)",
+      "status": "downloaded"
+    },
+    {
+      "id": "openphish_feed",
+      "provider": "OpenPhish",
+      "license": "OpenPhish Community Feed (non-commercial / research & defense)",
+      "status": "downloaded"
+    },
+    {
+      "id": "phishstats_recent",
+      "provider": "PhishStats",
+      "license": "PhishStats Public API",
+      "status": "downloaded"
+    },
+    {
+      "id": "digitalside_urls",
+      "provider": "OSINT.DigitalSide.IT (GitHub mirror)",
+      "license": "OSINT DigitalSide Threat-Intel (CC0 / Open Threat Intel)",
+      "status": "downloaded"
+    },
+    {
+      "id": "digitalside_domains",
+      "provider": "OSINT.DigitalSide.IT (GitHub mirror)",
+      "license": "OSINT DigitalSide Threat-Intel (CC0 / Open Threat Intel)",
+      "status": "downloaded"
+    },
+    {
+      "id": "ipsum_ips",
+      "provider": "stamparm/ipsum",
+      "license": "Unlicense / Open Source Threat Intel",
+      "status": "downloaded"
+    },
+    {
+      "id": "feodo_tracker",
+      "provider": "abuse.ch Feodo Tracker",
+      "license": "CC0 / Public Domain (abuse.ch)",
+      "status": "downloaded"
+    },
+    {
+      "id": "emergingthreats_ips",
+      "provider": "Proofpoint Emerging Threats",
+      "license": "Emerging Threats Open Blockrules",
+      "status": "downloaded"
+    },
+    {
+      "id": "cisa_kev",
+      "provider": "CISA (Cybersecurity and Infrastructure Security Agency)",
+      "license": "US Government Public Domain",
+      "status": "downloaded"
+    },
+    {
+      "id": "nvd_cves_recent",
+      "provider": "NIST National Vulnerability Database (NVD)",
+      "license": "US Government Public Domain",
+      "status": "downloaded"
+    }
+  ],
+  "models": {
+    "indicator_binary": {
+      "model_name": "indicator_binary_xgb",
+      "algorithm": "XGBClassifier",
+      "task": "Malicious vs. Benign host/domain classification",
+      "dataset_sizes": {
+        "benign": 988,
+        "malicious": 494,
+        "train": 1185,
+        "test": 297
+      },
+      "features": [
+        "host_length",
+        "subdomain_count",
+        "digit_count",
+        "digit_ratio",
+        "hyphen_count",
+        "host_entropy",
+        "tld_length",
+        "suspicious_tld",
+        "vowel_ratio",
+        "max_consec_digits",
+        "max_consec_consonants",
+        "host_keyword_hits"
+      ],
+      "metrics": {
+        "precision": 0.931,
+        "recall": 0.8182,
+        "f1_score": 0.871,
+        "false_positive_rate": 0.0303,
+        "cv_5fold_f1_mean": 0.835,
+        "cv_5fold_f1_std": 0.0238,
+        "confusion_matrix": [
+          [
+            192,
+            6
+          ],
+          [
+            18,
+            81
+          ]
+        ],
+        "labels": [
+          "benign",
+          "malicious"
+        ]
+      },
+      "top_features": [
+        {
+          "feature": "subdomain_count",
+          "importance": 0.7051
+        },
+        {
+          "feature": "max_consec_digits",
+          "importance": 0.061
+        },
+        {
+          "feature": "tld_length",
+          "importance": 0.0334
+        },
+        {
+          "feature": "suspicious_tld",
+          "importance": 0.0322
+        },
+        {
+          "feature": "host_length",
+          "importance": 0.0314
+        },
+        {
+          "feature": "digit_count",
+          "importance": 0.0268
+        }
+      ],
+      "leakage_controls": [
+        "Excluded URL path/scheme presence features because benign OpenDNS corpus supplies domains without URL paths",
+        "Excluded raw IP literals from both classes for domain-level apples-to-apples training",
+        "Deduplicated unique hosts before stratified train/test split"
+      ]
+    },
+    "threat_family": {
+      "model_name": "threat_family_xgb",
+      "algorithm": "XGBClassifier (multi:softprob, class-balanced)",
+      "task": "Phishing vs. Malware vs. Botnet classification",
+      "dataset_sizes": {
+        "phishing": 354,
+        "malware": 708,
+        "botnet": 708,
+        "train": 1416,
+        "test": 354
+      },
+      "features": [
+        "host_length",
+        "subdomain_count",
+        "digit_count",
+        "digit_ratio",
+        "hyphen_count",
+        "host_entropy",
+        "tld_length",
+        "suspicious_tld",
+        "vowel_ratio",
+        "max_consec_digits",
+        "max_consec_consonants",
+        "host_keyword_hits",
+        "path_length",
+        "path_entropy",
+        "path_keyword_hits"
+      ],
+      "metrics": {
+        "macro_precision": 1.0,
+        "macro_recall": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "per_class": {
+          "phishing": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1_score": 1.0
+          },
+          "malware": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1_score": 1.0
+          },
+          "botnet": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1_score": 1.0
+          }
+        },
+        "confusion_matrix": [
+          [
+            71,
+            0,
+            0
+          ],
+          [
+            0,
+            142,
+            0
+          ],
+          [
+            0,
+            0,
+            141
+          ]
+        ],
+        "labels": [
+          "phishing",
+          "malware",
+          "botnet"
+        ]
+      },
+      "top_features": [
+        {
+          "feature": "tld_length",
+          "importance": 0.4314
+        },
+        {
+          "feature": "path_entropy",
+          "importance": 0.1832
+        },
+        {
+          "feature": "path_length",
+          "importance": 0.1343
+        },
+        {
+          "feature": "path_keyword_hits",
+          "importance": 0.1167
+        },
+        {
+          "feature": "digit_ratio",
+          "importance": 0.0843
+        },
+        {
+          "feature": "max_consec_consonants",
+          "importance": 0.043
+        }
+      ],
+      "leakage_controls": [
+        "Deduplicated strictly by extracted host so no host/IP appears in both train and test sets",
+        "Removed is_ip_literal and has_path format shortcuts to reduce feed-schema bias",
+        "Handled class imbalance with balanced sample weights"
+      ],
+      "scope_note": "Public training feeds differ in indicator format (OpenPhish/PhishStats supply domain URLs, DigitalSide supplies mostly IP-hosted URLs, and Feodo/EmergingThreats supply bare IPs), so the 1.00 held-out F1 reflects format+lexical separation across those feed families rather than guaranteed 100% accuracy on identically formatted URLs from unseen sources."
+    },
+    "anomaly_detector": {
+      "model_name": "anomaly_isolation_forest",
+      "algorithm": "IsolationForest + StandardScaler",
+      "task": "Unsupervised lexical anomaly detection (fit on benign baseline only)",
+      "dataset_sizes": {
+        "benign_train": 3952,
+        "benign_test": 988,
+        "anomalous_eval": 397
+      },
+      "features": [
+        "host_length",
+        "subdomain_count",
+        "digit_count",
+        "digit_ratio",
+        "hyphen_count",
+        "host_entropy",
+        "tld_length",
+        "suspicious_tld",
+        "vowel_ratio",
+        "max_consec_digits",
+        "max_consec_consonants",
+        "host_keyword_hits"
+      ],
+      "metrics": {
+        "precision": 0.8472,
+        "recall_anomaly_rate": 0.6146,
+        "f1_score": 0.7124,
+        "false_positive_rate": 0.0445,
+        "confusion_matrix": [
+          [
+            944,
+            44
+          ],
+          [
+            153,
+            244
+          ]
+        ],
+        "labels": [
+          "normal",
+          "anomaly"
+        ]
+      }
+    },
+    "volume_forecaster": {
+      "model_name": "kev_weekly_volume_forecaster",
+      "algorithm": "Ridge(alpha=25.0) (causal lag features)",
+      "task": "Weekly CISA KEV exploited-vulnerability disclosure forecasting",
+      "validation_method": "Chronological 80/20 time-based split (no shuffling)",
+      "dataset_sizes": {
+        "total_weeks": 266,
+        "train_weeks": 212,
+        "test_weeks": 54,
+        "date_range": "2021-12-06 to 2027-01-04"
+      },
+      "features": [
+        "lag_1",
+        "lag_2",
+        "lag_4",
+        "rolling_mean_4",
+        "rolling_std_4",
+        "month",
+        "week_of_year"
+      ],
+      "metrics": {
+        "mae": 4.1379,
+        "rmse": 6.1801,
+        "naive_lag1_baseline_mae": 5.0,
+        "naive_lag1_baseline_rmse": 7.1699
+      },
+      "top_features": [
+        {
+          "feature": "lag_4",
+          "importance": 4.7553
+        },
+        {
+          "feature": "rolling_mean_4",
+          "importance": 3.9928
+        },
+        {
+          "feature": "rolling_std_4",
+          "importance": 3.3741
+        },
+        {
+          "feature": "lag_1",
+          "importance": 1.6533
+        },
+        {
+          "feature": "lag_2",
+          "importance": 1.1321
+        },
+        {
+          "feature": "month",
+          "importance": 0.9279
+        }
+      ],
+      "scope_note": "Forecasts weekly CISA KEV disclosure cadence based on multi-year historical cadence; does not predict zero-day attack dates."
+    },
+    "vulnerability_prioritizer": {
+      "model_name": "vulnerability_priority_xgb",
+      "algorithm": "XGBClassifier + TF-IDF + CVSS Vector Pre-Impact Features",
+      "task": "High/Critical CVE prioritization from pre-impact vector & description",
+      "dataset_sizes": {
+        "total_cves": 496,
+        "high_or_critical": 296,
+        "low_or_medium": 200,
+        "train": 372,
+        "test": 124
+      },
+      "metrics": {
+        "precision": 0.8788,
+        "recall": 0.7838,
+        "f1_score": 0.8286,
+        "false_positive_rate": 0.16,
+        "confusion_matrix": [
+          [
+            42,
+            8
+          ],
+          [
+            16,
+            58
+          ]
+        ],
+        "labels": [
+          "low_or_medium",
+          "high_or_critical"
+        ]
+      },
+      "top_features": [
+        {
+          "feature": "txt__root",
+          "importance": 0.1112
+        },
+        {
+          "feature": "num__has_remote_keywords",
+          "importance": 0.0906
+        },
+        {
+          "feature": "txt__denial",
+          "importance": 0.0476
+        },
+        {
+          "feature": "txt__read",
+          "importance": 0.0395
+        },
+        {
+          "feature": "txt__attack",
+          "importance": 0.0349
+        },
+        {
+          "feature": "txt__execution",
+          "importance": 0.0297
+        },
+        {
+          "feature": "txt__execute",
+          "importance": 0.0254
+        },
+        {
+          "feature": "txt__shell",
+          "importance": 0.0253
+        }
+      ],
+      "leakage_controls": [
+        "Excluded numeric baseScore, exploitabilityScore, impactScore, and C/I/A outcome labels from input features"
+      ]
+    }
+  }
+}

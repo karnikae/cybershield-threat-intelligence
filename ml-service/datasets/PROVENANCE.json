@@ -1,0 +1,126 @@
+{
+  "fetched_at": "2026-12-31T05:13:21.704975+00:00",
+  "sources": [
+    {
+      "id": "opendns_top_domains",
+      "filename": "opendns_top_domains.txt",
+      "url": "https://raw.githubusercontent.com/opendns/public-domain-lists/master/opendns-top-domains.txt",
+      "provider": "Cisco OpenDNS Public Domain Lists",
+      "license": "Public GitHub repository (opendns/public-domain-lists)",
+      "purpose": "Benign high-reputation domains for indicator classification and baseline anomaly modeling",
+      "status": "downloaded",
+      "bytes": 135644,
+      "local_path": "datasets\\raw\\opendns_top_domains.txt"
+    },
+    {
+      "id": "opendns_random_domains",
+      "filename": "opendns_random_domains.txt",
+      "url": "https://raw.githubusercontent.com/opendns/public-domain-lists/master/opendns-random-domains.txt",
+      "provider": "Cisco OpenDNS Public Domain Lists",
+      "license": "Public GitHub repository (opendns/public-domain-lists)",
+      "purpose": "Benign long-tail domains to prevent popularity bias in indicator classification",
+      "status": "downloaded",
+      "bytes": 152962,
+      "local_path": "datasets\\raw\\opendns_random_domains.txt"
+    },
+    {
+      "id": "openphish_feed",
+      "filename": "openphish_feed.txt",
+      "url": "https://openphish.com/feed.txt",
+      "provider": "OpenPhish",
+      "license": "OpenPhish Community Feed (non-commercial / research & defense)",
+      "purpose": "Live verified phishing URLs",
+      "status": "downloaded",
+      "bytes": 13332,
+      "local_path": "datasets\\raw\\openphish_feed.txt"
+    },
+    {
+      "id": "phishstats_recent",
+      "filename": "phishstats_recent.json",
+      "url": "https://phishstats.info:2096/api/phishing?_sort=-id&_size=200",
+      "provider": "PhishStats",
+      "license": "PhishStats Public API",
+      "purpose": "Verified phishing URLs with timestamps, scores, and country codes",
+      "status": "downloaded",
+      "bytes": 173192,
+      "local_path": "datasets\\raw\\phishstats_recent.json"
+    },
+    {
+      "id": "digitalside_urls",
+      "filename": "digitalside_urls.txt",
+      "url": "https://raw.githubusercontent.com/davidonzo/Threat-Intel/master/lists/latesturls.txt",
+      "provider": "OSINT.DigitalSide.IT (GitHub mirror)",
+      "license": "OSINT DigitalSide Threat-Intel (CC0 / Open Threat Intel)",
+      "purpose": "Malware distribution URLs",
+      "status": "downloaded",
+      "bytes": 1237690,
+      "local_path": "datasets\\raw\\digitalside_urls.txt"
+    },
+    {
+      "id": "digitalside_domains",
+      "filename": "digitalside_domains.txt",
+      "url": "https://raw.githubusercontent.com/davidonzo/Threat-Intel/master/lists/latestdomains.txt",
+      "provider": "OSINT.DigitalSide.IT (GitHub mirror)",
+      "license": "OSINT DigitalSide Threat-Intel (CC0 / Open Threat Intel)",
+      "purpose": "Malware distribution domains",
+      "status": "downloaded",
+      "bytes": 3220,
+      "local_path": "datasets\\raw\\digitalside_domains.txt"
+    },
+    {
+      "id": "ipsum_ips",
+      "filename": "ipsum_level3_ips.txt",
+      "url": "https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt",
+      "provider": "stamparm/ipsum",
+      "license": "Unlicense / Open Source Threat Intel",
+      "purpose": "Malicious IP indicators confirmed across >=3 blacklists",
+      "status": "downloaded",
+      "bytes": 302490,
+      "local_path": "datasets\\raw\\ipsum_level3_ips.txt"
+    },
+    {
+      "id": "feodo_tracker",
+      "filename": "feodo_tracker.json",
+      "url": "https://feodotracker.abuse.ch/downloads/ipblocklist.json",
+      "provider": "abuse.ch Feodo Tracker",
+      "license": "CC0 / Public Domain (abuse.ch)",
+      "purpose": "Botnet C2 IP addresses, ports, hostnames, malware families, and timestamps",
+      "status": "downloaded",
+      "bytes": 1763,
+      "local_path": "datasets\\raw\\feodo_tracker.json"
+    },
+    {
+      "id": "emergingthreats_ips",
+      "filename": "emergingthreats_ips.txt",
+      "url": "https://rules.emergingthreats.net/blockrules/compromised-ips.txt",
+      "provider": "Proofpoint Emerging Threats",
+      "license": "Emerging Threats Open Blockrules",
+      "purpose": "Compromised / botnet-associated IP indicators",
+      "status": "downloaded",
+      "bytes": 26543,
+      "local_path": "datasets\\raw\\emergingthreats_ips.txt"
+    },
+    {
+      "id": "cisa_kev",
+      "filename": "cisa_kev.json",
+      "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+      "provider": "CISA (Cybersecurity and Infrastructure Security Agency)",
+      "license": "US Government Public Domain",
+      "purpose": "Historical KEV disclosures (2021-present) for time-series forecasting & exploitation ground truth",
+      "status": "downloaded",
+      "bytes": 2039865,
+      "local_path": "datasets\\raw\\cisa_kev.json"
+    },
+    {
+      "id": "nvd_cves_recent",
+      "filename": "nvd_cves_recent.json",
+      "url": "https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=500",
+      "provider": "NIST National Vulnerability Database (NVD)",
+      "license": "US Government Public Domain",
+      "purpose": "CVE CVSS v3.x/v2.0 vectors and descriptions for vulnerability risk prioritization",
+      "status": "downloaded",
+      "bytes": 1162831,
+      "local_path": "datasets\\raw\\nvd_cves_recent.json"
+    }
+  ]
+}
