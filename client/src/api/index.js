@@ -96,6 +96,25 @@ export const predictIndicator = (data) => api.post('/ml/predict/indicator', data
 export const predictVulnerability = (data) => api.post('/ml/predict/vulnerability', data);
 export const retrainMlModels = (data) => api.post('/ml/retrain', data, { timeout: 120000 });
 
+// Phase 5: Advanced Threat Intelligence
+export const getIntelOverview = () => api.get('/intel/overview');
+export const getIocRelationships = (params) => api.get('/intel/iocs/relationships', { params });
+export const getEnhancedCves = (params) => api.get('/intel/cves', { params });
+export const browseMitreCatalog = (params) => api.get('/intel/mitre', { params });
+
+// Phase 6: Generative AI Cybersecurity Analyst (RAG)
+export const chatWithAnalyst = (message, mode = 'auto') => api.post('/analyst/chat', { message, mode });
+export const searchAnalystEvidence = (q) => api.get('/analyst/search', { params: { q } });
+export const generateAnalystReport = () => api.get('/analyst/report');
+
+// Phase 7: Smart Incident Response
+export const getAlertNotifications = () => api.get('/incidents/alerts');
+export const getIncidents = (params) => api.get('/incidents', { params });
+export const createIncident = (data) => api.post('/incidents', data);
+export const addIncidentNote = (id, content) => api.post(`/incidents/${id}/notes`, { content });
+export const updateIncidentStatus = (id, status) => api.patch(`/incidents/${id}/status`, { status });
+export const approveIncidentAction = (id) => api.post(`/incidents/${id}/approve-action`, { confirm: true });
+
 // Vulnerabilities
 export const getVulnerabilities = () => api.get('/vulnerabilities');
 export const addVulnerability = (data) => api.post('/vulnerabilities', data);

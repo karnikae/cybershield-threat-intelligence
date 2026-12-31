@@ -9,6 +9,8 @@ import Chatbot from './pages/Chatbot';
 import AdminDashboard from './pages/AdminDashboard';
 import UserDashboard from './pages/UserDashboard';
 import Insights from './pages/Insights';
+import ThreatIntel from './pages/ThreatIntel';
+import Incidents from './pages/Incidents';
 import ActivityLogs from './pages/ActivityLogs';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -38,11 +40,11 @@ const Layout = ({ children }) => {
   const isAuthPage = ['/login', '/register'].includes(location.pathname);
 
   return (
-    <div className="flex min-h-screen bg-background text-white selection:bg-primary/30">
+    <div className="flex min-h-screen bg-slate-100 text-slate-900 selection:bg-primary/20">
       {token && !isAuthPage && <Navbar />}
-      <div className={`flex-1 min-w-0 ${token && !isAuthPage ? 'ml-20 md:ml-64' : ''} p-4 md:p-8 overflow-y-auto`}>
+      <main className={`flex-1 min-w-0 ${token && !isAuthPage ? 'ml-0 md:ml-64 pt-20 md:pt-8' : ''} p-4 md:p-8 overflow-y-auto`}>
         {children}
-      </div>
+      </main>
     </div>
   );
 };
@@ -73,6 +75,8 @@ function App() {
           <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
           <Route path="/user" element={<ProtectedRoute><UserDashboard /></ProtectedRoute>} />
           <Route path="/threats" element={<ProtectedRoute><ThreatList /></ProtectedRoute>} />
+          <Route path="/intelligence" element={<ProtectedRoute><ThreatIntel /></ProtectedRoute>} />
+          <Route path="/incidents" element={<ProtectedRoute><Incidents /></ProtectedRoute>} />
           <Route path="/insights" element={<ProtectedRoute><Insights /></ProtectedRoute>} />
           <Route path="/vulnerabilities" element={<ProtectedRoute><VulnerabilityReport /></ProtectedRoute>} />
           <Route path="/logs" element={<ProtectedRoute><ActivityLogs /></ProtectedRoute>} />

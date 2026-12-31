@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { register } from '../api';
-import { ShieldAlert, Mail, Lock, UserPlus, User, Loader2 } from 'lucide-react';
+import { Mail, Lock, UserPlus, User, Loader2 } from 'lucide-react';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -53,7 +53,7 @@ const Register = () => {
             setSuccess('Account created! Redirecting to dashboard...');
             setTimeout(() => {
                 navigate('/user', { replace: true });
-            }, 800);
+            }, 600);
         } catch (err) {
             setError(err.userMessage || err.response?.data?.message || 'Registration failed');
         } finally {
@@ -62,66 +62,66 @@ const Register = () => {
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-background p-4 animate-in fade-in duration-500">
-            <div className="w-full max-w-md p-8 rounded-[2rem] card-gradient border border-white/5 shadow-2xl">
-                <div className="flex flex-col items-center gap-4 mb-8">
-                    <div className="p-4 rounded-3xl bg-primary/10 border border-primary/20 text-primary">
-                        <UserPlus size={40} />
+        <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
+            <div className="w-full max-w-md p-8 rounded-3xl bg-white border border-slate-200 shadow-xl">
+                <div className="flex flex-col items-center gap-3 mb-8">
+                    <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-primary">
+                        <UserPlus size={36} />
                     </div>
                     <div className="text-center">
-                        <h1 className="text-3xl font-bold tracking-tight">Security Onboarding</h1>
-                        <p className="text-white/40 text-sm mt-1 uppercase tracking-widest font-semibold">Generate Analyst Identity</p>
+                        <h1 className="text-2xl font-black tracking-tight text-slate-900">Create Analyst Account</h1>
+                        <p className="text-slate-500 text-xs mt-1 uppercase tracking-widest font-semibold">Standard Access Onboarding</p>
                     </div>
                 </div>
 
                 {error && (
-                    <div className="mb-6 p-4 rounded-2xl bg-danger/10 border border-danger/20 text-danger text-sm text-center">
+                    <div className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm text-center font-medium">
                         {error}
                     </div>
                 )}
                 {success && (
-                    <div className="mb-6 p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-sm text-center">
+                    <div className="mb-5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm text-center font-medium">
                         {success}
                     </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-5">
-                    <div className="space-y-2">
-                        <label className="text-xs font-bold text-white/40 uppercase ml-4">Full Name</label>
+                <form onSubmit={handleSubmit} className="space-y-4">
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-600 uppercase ml-1">Full Name</label>
                         <div className="relative">
-                            <User className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
+                            <User className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                             <input
                                 type="text"
                                 required
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
                                 disabled={loading}
-                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all disabled:opacity-50"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-11 pr-4 py-3 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50"
                                 placeholder="Alex Rivera"
                             />
                         </div>
                     </div>
 
-                    <div className="space-y-2">
-                        <label className="text-xs font-bold text-white/40 uppercase ml-4">Credential Email</label>
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-600 uppercase ml-1">Email Address</label>
                         <div className="relative">
-                            <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
+                            <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                             <input
                                 type="email"
                                 required
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                                 disabled={loading}
-                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all disabled:opacity-50"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-11 pr-4 py-3 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50"
                                 placeholder="analyst@cybershield.com"
                             />
                         </div>
                     </div>
 
-                    <div className="space-y-2">
-                        <label className="text-xs font-bold text-white/40 uppercase ml-4">Access Secret</label>
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-600 uppercase ml-1">Password</label>
                         <div className="relative">
-                            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
+                            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                             <input
                                 type="password"
                                 required
@@ -129,29 +129,25 @@ const Register = () => {
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 disabled={loading}
-                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all disabled:opacity-50"
-                                placeholder="Minimum 6 characters"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-11 pr-4 py-3 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50"
+                                placeholder="At least 6 characters"
                             />
                         </div>
                     </div>
 
-                    <p className="text-[11px] text-white/40 px-2">
-                        New registrations receive standard <span className="text-emerald-400 font-semibold">User</span> monitoring access.
-                    </p>
-
                     <button
                         type="submit"
                         disabled={loading}
-                        className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-2xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                        className="w-full bg-primary hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl transition-colors shadow-sm flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer mt-2"
                     >
-                        {loading ? <Loader2 size={20} className="animate-spin" /> : <ShieldAlert size={20} />}
-                        {loading ? 'CREATING ACCOUNT...' : 'AUTHORIZE ACCOUNT'}
+                        {loading ? <Loader2 size={18} className="animate-spin" /> : <UserPlus size={18} />}
+                        {loading ? 'Creating account...' : 'Create Account'}
                     </button>
                 </form>
 
-                <div className="mt-8 text-center">
-                    <p className="text-white/40 text-sm">
-                        Existing Identity? <Link to="/login" className="text-primary font-bold hover:underline">Authenticate Session</Link>
+                <div className="mt-6 text-center">
+                    <p className="text-slate-600 text-sm">
+                        Already have an account? <Link to="/login" className="text-primary font-bold hover:underline">Sign In</Link>
                     </p>
                 </div>
             </div>

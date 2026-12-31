@@ -44,52 +44,52 @@ const Login = () => {
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-background p-4 animate-in fade-in duration-500">
-            <div className="w-full max-w-md p-8 rounded-[2rem] card-gradient border border-white/5 shadow-2xl">
-                <div className="flex flex-col items-center gap-4 mb-8">
-                    <div className="p-4 rounded-3xl bg-primary/10 border border-primary/20 text-primary">
-                        <ShieldAlert size={40} />
+        <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
+            <div className="w-full max-w-md p-8 rounded-3xl bg-white border border-slate-200 shadow-xl">
+                <div className="flex flex-col items-center gap-3 mb-8">
+                    <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-primary">
+                        <ShieldAlert size={36} />
                     </div>
                     <div className="text-center">
-                        <h1 className="text-3xl font-bold tracking-tight">Access Control</h1>
-                        <p className="text-white/40 text-sm mt-1 uppercase tracking-widest font-semibold">Intelligence Perimeter Auth</p>
+                        <h1 className="text-2xl font-black tracking-tight text-slate-900">CyberShield Access</h1>
+                        <p className="text-slate-500 text-xs mt-1 uppercase tracking-widest font-semibold">Threat Intelligence Platform</p>
                     </div>
                 </div>
 
                 {error && (
-                    <div className="mb-6 p-4 rounded-2xl bg-danger/10 border border-danger/20 text-danger text-sm text-center">
+                    <div className="mb-6 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm text-center font-medium">
                         {error}
                     </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-6">
-                    <div className="space-y-2">
-                        <label className="text-xs font-bold text-white/40 uppercase ml-4">Credential Email</label>
+                <form onSubmit={handleSubmit} className="space-y-5">
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-600 uppercase ml-1">Email Address</label>
                         <div className="relative">
-                            <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
+                            <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                             <input
                                 type="email"
                                 required
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                                 disabled={loading}
-                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all disabled:opacity-50"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-11 pr-4 py-3 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50"
                                 placeholder="analyst@cybershield.com"
                             />
                         </div>
                     </div>
 
-                    <div className="space-y-2">
-                        <label className="text-xs font-bold text-white/40 uppercase ml-4">Access Secret</label>
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-600 uppercase ml-1">Password</label>
                         <div className="relative">
-                            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-white/20" size={18} />
+                            <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                             <input
                                 type="password"
                                 required
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 disabled={loading}
-                                className="w-full bg-white/5 border border-white/10 rounded-2xl pl-12 pr-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all disabled:opacity-50"
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-11 pr-4 py-3 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50"
                                 placeholder="••••••••"
                             />
                         </div>
@@ -98,16 +98,16 @@ const Login = () => {
                     <button
                         type="submit"
                         disabled={loading}
-                        className="w-full bg-primary hover:bg-primary/90 text-white font-bold py-4 rounded-2xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                        className="w-full bg-primary hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl transition-colors shadow-sm flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
                     >
-                        {loading ? <Loader2 size={20} className="animate-spin" /> : <LogIn size={20} />}
-                        {loading ? 'AUTHENTICATING...' : 'ESTABLISH CONNECTION'}
+                        {loading ? <Loader2 size={18} className="animate-spin" /> : <LogIn size={18} />}
+                        {loading ? 'Signing in...' : 'Sign In'}
                     </button>
                 </form>
 
-                <div className="mt-8 text-center">
-                    <p className="text-white/40 text-sm">
-                        New Analyst? <Link to="/register" className="text-primary font-bold hover:underline">Request Credentials</Link>
+                <div className="mt-6 text-center">
+                    <p className="text-slate-600 text-sm">
+                        New Analyst? <Link to="/register" className="text-primary font-bold hover:underline">Create Account</Link>
                     </p>
                 </div>
             </div>

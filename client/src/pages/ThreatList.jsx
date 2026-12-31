@@ -1,11 +1,20 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { getThreats, addThreat, deleteThreat } from '../api';
-import { Search, ShieldAlert, Cpu, CheckCircle, PlusCircle, X, AlertCircle, Trash2 } from 'lucide-react';
+import { Search, ShieldAlert, Cpu, CheckCircle, PlusCircle, X, AlertCircle, Trash2, Download } from 'lucide-react';
 import { isValidIpAddress } from '../utils/threatHelpers';
+import { exportToCsv, exportToJson } from '../utils/exportHelpers';
+
+const ORIGIN_BADGE = {
+    live: 'bg-blue-50 text-blue-700 border-blue-200',
+    manual: 'bg-violet-50 text-violet-700 border-violet-200',
+    demo: 'bg-slate-100 text-slate-600 border-slate-200',
+};
 
 const ThreatList = () => {
     const [threats, setThreats] = useState([]);
     const [searchTerm, setSearchTerm] = useState('');
+    const [severityFilter, setSeverityFilter] = useState('all');
+    const [originFilter, setOriginFilter] = useState('all');
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -78,117 +87,183 @@ const ThreatList = () => {
         }
     };
 
-    const filteredThreats = threats.filter(
-        (t) =>
-            (t.type || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    const filteredThreats = threats.filter((t) => {
+        if (severityFilter !== 'all' && t.severity !== severityFilter) return false;
+        const origin = t.dataOrigin || 'manual';
+        if (originFilter !== 'all' && origin !== originFilter) return false;
+        if (!searchTerm.trim()) return true;
+        const q = searchTerm.toLowerCase();
+        return (
+            (t.type || '').toLowerCase().includes(q) ||
+            (t.indicator || '').toLowerCase().includes(q) ||
             (t.source_ip || '').includes(searchTerm) ||
-            (t.country || '').toLowerCase().includes(searchTerm.toLowerCase())
-    );
+            (t.country || '').toLowerCase().includes(q) ||
+            (t.source || '').toLowerCase().includes(q)
+        );
+    });
+
+    const handleExportCsv = () => {
+        exportToCsv(
+            `cybershield-threat-feed-${new Date().toISOString().slice(0, 10)}.csv`,
+            filteredThreats,
+            [
+                { label: 'Timestamp', key: 'timestamp' },
+                { label: 'Type', key: 'type' },
+                { label: 'Indicator', accessor: (r) => r.indicator || r.source_ip },
+                { label: 'Source IP', key: 'source_ip' },
+                { label: 'Severity', key: 'severity' },
+                { label: 'Status', key: 'status' },
+                { label: 'Country', key: 'country' },
+                { label: 'Source', key: 'source' },
+                { label: 'Origin', key: 'dataOrigin' },
+            ]
+        );
+    };
 
     return (
-        <div className="space-y-6 animate-in slide-in-from-bottom duration-500">
-            <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-6">
+            <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight">Active Threats</h1>
-                    <p className="text-white/50 text-sm mt-1">Live feed of all network incursions</p>
+                    <h1 className="text-3xl font-black tracking-tight text-slate-900">Threat Intelligence Feed</h1>
+                    <p className="text-slate-500 text-sm mt-1">
+                        Showing {filteredThreats.length} of {threats.length} recorded threat indicators
+                    </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
-                    <div className="relative group">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30 group-focus-within:text-primary transition-colors" />
-                        <input
-                            type="text"
-                            placeholder="Search IP, Type, or Country..."
-                            className="bg-card/50 border border-white/10 rounded-2xl pl-10 pr-4 py-2.5 w-64 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all text-sm"
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                        />
-                    </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                        type="button"
+                        onClick={handleExportCsv}
+                        disabled={filteredThreats.length === 0}
+                        className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                        <Download size={14} /> Export CSV
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => exportToJson('cybershield-threat-feed.json', filteredThreats)}
+                        disabled={filteredThreats.length === 0}
+                        className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                        <Download size={14} /> JSON
+                    </button>
                     <button
                         type="button"
                         onClick={() => {
                             setFormError('');
                             setIsModalOpen(true);
                         }}
-                        className="bg-primary hover:bg-primary/80 text-white px-5 py-2.5 rounded-2xl flex items-center gap-2 font-semibold transition-all hover:scale-105 active:scale-95 shadow-lg shadow-primary/20 cursor-pointer"
+                        className="bg-primary hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl flex items-center gap-2 text-xs font-bold transition-colors shadow-sm cursor-pointer"
                     >
-                        <PlusCircle size={18} />
+                        <PlusCircle size={16} />
                         Add Threat
                     </button>
                 </div>
             </header>
 
+            {/* Filter & Search Bar */}
+            <div className="p-4 rounded-2xl card-gradient flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
+                <div className="relative flex-1 min-w-[200px]">
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                        type="text"
+                        placeholder="Filter by IP, indicator, vector, country, or source..."
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-primary"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                    />
+                </div>
+                <select
+                    value={severityFilter}
+                    onChange={(e) => setSeverityFilter(e.target.value)}
+                    className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700"
+                >
+                    <option value="all">All Severities</option>
+                    <option value="high">High Severity</option>
+                    <option value="medium">Medium Severity</option>
+                    <option value="low">Low Severity</option>
+                </select>
+                <select
+                    value={originFilter}
+                    onChange={(e) => setOriginFilter(e.target.value)}
+                    className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-700"
+                >
+                    <option value="all">All Sources</option>
+                    <option value="live">Live OSINT Feeds</option>
+                    <option value="manual">Manual Reports</option>
+                    <option value="demo">Demo Seed</option>
+                </select>
+            </div>
+
             {notification && (
-                <div className={`fixed top-6 right-6 z-50 p-4 rounded-2xl flex items-center gap-3 animate-in slide-in-from-right duration-300 shadow-2xl ${
-                    notification.type === 'alert'
-                        ? 'bg-danger text-white glow-red'
-                        : notification.type === 'success'
-                            ? 'bg-emerald-500 text-white'
-                            : 'bg-red-500 text-white'
+                <div className={`fixed top-6 right-6 z-50 p-4 rounded-xl flex items-center gap-3 shadow-xl ${
+                    notification.type === 'alert' || notification.type === 'error'
+                        ? 'bg-danger text-white'
+                        : 'bg-emerald-600 text-white'
                 }`}>
-                    {notification.type === 'alert' || notification.type === 'error' ? <AlertCircle size={20} /> : <CheckCircle size={20} />}
-                    <span className="font-bold">{notification.message}</span>
+                    {notification.type === 'alert' || notification.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle size={18} />}
+                    <span className="font-bold text-sm">{notification.message}</span>
                 </div>
             )}
 
             {isModalOpen && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
                     <div
-                        className="absolute inset-0 bg-black/40 backdrop-blur-md animate-in fade-in duration-300"
+                        className="absolute inset-0 bg-slate-900/50 backdrop-blur-xs"
                         onClick={() => setIsModalOpen(false)}
                     />
-                    <div className="card-gradient rounded-[2.5rem] p-8 w-full max-w-md relative z-10 animate-in zoom-in-95 duration-200 border border-white/10">
-                        <div className="flex items-center justify-between mb-6">
+                    <div className="bg-white border border-slate-200 shadow-2xl rounded-3xl p-7 w-full max-w-md relative z-10">
+                        <div className="flex items-center justify-between mb-5">
                             <div>
-                                <h2 className="text-2xl font-bold">Log New Incursion</h2>
-                                <p className="text-white/40 text-sm mt-1">Manual threat entry system</p>
+                                <h2 className="text-xl font-bold text-slate-900">Log New Incursion</h2>
+                                <p className="text-slate-500 text-xs mt-0.5">Manual threat indicator submission</p>
                             </div>
-                            <button type="button" onClick={() => setIsModalOpen(false)} className="p-2 hover:bg-white/10 rounded-full transition-colors">
-                                <X size={20} className="text-white/40" />
+                            <button type="button" onClick={() => setIsModalOpen(false)} className="p-2 hover:bg-slate-100 rounded-full text-slate-500">
+                                <X size={18} />
                             </button>
                         </div>
 
                         {formError && (
-                            <div className="mb-4 p-3 rounded-2xl bg-danger/10 border border-danger/20 text-danger text-xs text-center">
+                            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs text-center font-medium">
                                 {formError}
                             </div>
                         )}
 
-                        <form onSubmit={handleSubmit} className="space-y-5">
-                            <div className="space-y-2">
-                                <label className="text-xs font-bold uppercase tracking-widest text-white/30 ml-1">Threat Type</label>
+                        <form onSubmit={handleSubmit} className="space-y-4">
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-bold uppercase text-slate-600">Threat Type</label>
                                 <select
-                                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-3 focus:outline-none focus:border-primary/50 transition-colors"
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-900"
                                     value={formData.type}
                                     onChange={(e) => setFormData({ ...formData, type: e.target.value })}
                                 >
-                                    <option value="DDoS" className="bg-[#141416]">DDoS</option>
-                                    <option value="Phishing" className="bg-[#141416]">Phishing</option>
-                                    <option value="Malware" className="bg-[#141416]">Malware</option>
-                                    <option value="SQL Injection" className="bg-[#141416]">SQL Injection</option>
-                                    <option value="Brute Force" className="bg-[#141416]">Brute Force</option>
+                                    <option value="DDoS">DDoS</option>
+                                    <option value="Phishing">Phishing</option>
+                                    <option value="Malware">Malware</option>
+                                    <option value="SQL Injection">SQL Injection</option>
+                                    <option value="Brute Force">Brute Force</option>
                                 </select>
                             </div>
 
-                            <div className="space-y-2">
-                                <label className="text-xs font-bold uppercase tracking-widest text-white/30 ml-1">Severity Status</label>
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-bold uppercase text-slate-600">Severity</label>
                                 <select
-                                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-3 focus:outline-none focus:border-primary/50 transition-colors"
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-900"
                                     value={formData.severity}
                                     onChange={(e) => setFormData({ ...formData, severity: e.target.value })}
                                 >
-                                    <option value="low" className="bg-[#141416]">Low</option>
-                                    <option value="medium" className="bg-[#141416]">Medium</option>
-                                    <option value="high" className="bg-[#141416]">High</option>
+                                    <option value="low">Low</option>
+                                    <option value="medium">Medium</option>
+                                    <option value="high">High</option>
                                 </select>
                             </div>
 
-                            <div className="space-y-2">
-                                <label className="text-xs font-bold uppercase tracking-widest text-white/30 ml-1">Source Identity (IP)</label>
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-bold uppercase text-slate-600">Source IP Address</label>
                                 <input
                                     type="text"
                                     placeholder="e.g. 203.0.113.10"
-                                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-4 py-3 focus:outline-none focus:border-primary/50 transition-colors font-mono"
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-sm font-mono text-slate-900"
                                     required
                                     value={formData.source_ip}
                                     onChange={(e) => setFormData({ ...formData, source_ip: e.target.value })}
@@ -198,59 +273,68 @@ const ThreatList = () => {
                             <button
                                 type="submit"
                                 disabled={submitting}
-                                className="w-full bg-primary hover:bg-primary/80 text-white py-4 rounded-2xl font-bold transition-all hover:scale-[1.02] active:scale-95 shadow-xl shadow-primary/20 mt-4 disabled:opacity-50 cursor-pointer"
+                                className="w-full bg-primary hover:bg-blue-700 text-white py-3.5 rounded-xl font-bold text-sm transition-colors mt-2 disabled:opacity-50 cursor-pointer"
                             >
-                                {submitting ? 'Submitting...' : 'Dispatch Log Entry'}
+                                {submitting ? 'Submitting...' : 'Submit Threat Log'}
                             </button>
                         </form>
                     </div>
                 </div>
             )}
 
-            <div className="card-gradient rounded-[2rem] overflow-hidden">
+            <div className="card-gradient rounded-3xl overflow-hidden">
                 {loading ? (
-                    <div className="py-20 text-center text-white/40 animate-pulse">Loading threat feed...</div>
+                    <div className="py-16 text-center text-slate-500 text-sm">Loading threat feed...</div>
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left">
+                        <table className="w-full text-left text-sm">
                             <thead>
-                                <tr className="bg-white/5 border-b border-white/5">
-                                    <th className="px-8 py-5 text-xs font-bold uppercase tracking-widest text-white/40">Incursion Type</th>
-                                    <th className="px-8 py-5 text-xs font-bold uppercase tracking-widest text-white/40">Source Identity</th>
-                                    <th className="px-8 py-5 text-xs font-bold uppercase tracking-widest text-white/40">Severity Status</th>
-                                    <th className="px-8 py-5 text-xs font-bold uppercase tracking-widest text-white/40">Temporal Marker</th>
-                                    {isAdmin && <th className="px-8 py-5 text-xs font-bold uppercase tracking-widest text-white/40">Actions</th>}
+                                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-500">
+                                    <th className="px-6 py-4">Incursion Type</th>
+                                    <th className="px-6 py-4">Indicator / IP</th>
+                                    <th className="px-6 py-4">Origin & Source</th>
+                                    <th className="px-6 py-4">Severity</th>
+                                    <th className="px-6 py-4">Timestamp</th>
+                                    {isAdmin && <th className="px-6 py-4 text-right">Actions</th>}
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-white/5">
+                            <tbody className="divide-y divide-slate-100">
                                 {filteredThreats.map((threat) => (
-                                    <tr key={threat._id} className="hover:bg-white/[0.02] transition-colors group">
-                                        <td className="px-8 py-5">
+                                    <tr key={threat._id} className="hover:bg-slate-50 transition-colors">
+                                        <td className="px-6 py-4">
                                             <div className="flex items-center gap-3">
-                                                <div className={`p-2 rounded-xl scale-90 group-hover:scale-100 transition-transform ${threat.severity === 'high' ? 'bg-danger/10' : 'bg-primary/10'}`}>
-                                                    {threat.severity === 'high' ? <ShieldAlert size={18} className="text-danger" /> : <Cpu size={18} className="text-primary" />}
+                                                <div className={`p-2 rounded-xl ${threat.severity === 'high' ? 'bg-red-50 text-danger' : 'bg-blue-50 text-primary'}`}>
+                                                    {threat.severity === 'high' ? <ShieldAlert size={17} /> : <Cpu size={17} />}
                                                 </div>
                                                 <div>
-                                                    <span className="font-semibold text-sm block">{threat.type}</span>
-                                                    {threat.country && <span className="text-[10px] text-white/30">{threat.country}</span>}
+                                                    <span className="font-bold text-slate-900 block">{threat.type}</span>
+                                                    {threat.country && <span className="text-xs text-slate-500">{threat.country}</span>}
                                                 </div>
                                             </div>
                                         </td>
-                                        <td className="px-8 py-5">
-                                            <code className="text-xs font-mono text-white/60 bg-white/5 px-2 py-1 rounded-md">{threat.source_ip}</code>
+                                        <td className="px-6 py-4">
+                                            <code className="text-xs font-mono text-slate-800 bg-slate-100 px-2.5 py-1 rounded-md block max-w-[230px] truncate">
+                                                {threat.indicator || threat.source_ip}
+                                            </code>
                                         </td>
-                                        <td className="px-8 py-5">
+                                        <td className="px-6 py-4 text-xs">
+                                            <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase mr-1.5 ${ORIGIN_BADGE[threat.dataOrigin] || ORIGIN_BADGE.manual}`}>
+                                                {threat.dataOrigin || 'manual'}
+                                            </span>
+                                            <span className="text-slate-600">{threat.source || 'Manual Entry'}</span>
+                                        </td>
+                                        <td className="px-6 py-4">
                                             <SeverityBadge severity={threat.severity} />
                                         </td>
-                                        <td className="px-8 py-5 text-sm text-white/40 font-medium">
+                                        <td className="px-6 py-4 text-xs text-slate-500 font-mono whitespace-nowrap">
                                             {new Date(threat.timestamp).toLocaleString()}
                                         </td>
                                         {isAdmin && (
-                                            <td className="px-8 py-5">
+                                            <td className="px-6 py-4 text-right">
                                                 <button
                                                     type="button"
                                                     onClick={() => handleDelete(threat._id)}
-                                                    className="p-2 hover:bg-danger/20 rounded-xl text-danger/40 hover:text-danger transition-all cursor-pointer"
+                                                    className="p-2 hover:bg-red-50 rounded-lg text-slate-400 hover:text-danger transition-colors cursor-pointer"
                                                     title="Delete threat"
                                                 >
                                                     <Trash2 size={16} />
@@ -261,10 +345,10 @@ const ThreatList = () => {
                                 ))}
                                 {filteredThreats.length === 0 && (
                                     <tr>
-                                        <td colSpan={isAdmin ? 5 : 4} className="px-8 py-20 text-center text-white/20">
-                                            <div className="flex flex-col items-center gap-3">
-                                                <CheckCircle size={48} className="text-white/5" />
-                                                <p className="text-lg font-medium">No threats matched in perimeter</p>
+                                        <td colSpan={isAdmin ? 6 : 5} className="px-6 py-16 text-center text-slate-400">
+                                            <div className="flex flex-col items-center gap-2">
+                                                <CheckCircle size={40} className="text-slate-300" />
+                                                <p className="text-sm font-semibold text-slate-600">No threats matched current filters</p>
                                             </div>
                                         </td>
                                     </tr>
@@ -280,12 +364,12 @@ const ThreatList = () => {
 
 const SeverityBadge = ({ severity }) => {
     const config = {
-        high: 'bg-danger/10 text-danger border-danger/20',
-        medium: 'bg-accent/10 text-accent border-accent/20',
-        low: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
+        high: 'bg-red-50 text-red-700 border-red-200',
+        medium: 'bg-violet-50 text-violet-700 border-violet-200',
+        low: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     };
     return (
-        <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border shadow-sm ${config[severity] || config.low}`}>
+        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${config[severity] || config.low}`}>
             {severity}
         </span>
     );

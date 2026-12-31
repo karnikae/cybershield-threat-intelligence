@@ -2,6 +2,7 @@ const net = require('net');
 const axios = require('axios');
 const dataStore = require('../utils/dataStore');
 const { recordActivity } = require('../utils/activityLogger');
+const aiAnalyst = require('../services/aiAnalyst');
 
 const VALID_SEVERITIES = new Set(['low', 'medium', 'high']);
 
@@ -261,7 +262,7 @@ exports.getRecommendations = async (req, res) => {
     }
 };
 
-// @desc    Rule-based chatbot response
+// @desc    Evidence-grounded AI Analyst chatbot response
 // @route   POST /api/threats/chatbot
 exports.getChatbotResponse = async (req, res) => {
     try {
@@ -270,42 +271,8 @@ exports.getChatbotResponse = async (req, res) => {
             return res.status(400).json({ message: 'Message cannot be empty' });
         }
 
-        const q = rawMessage.toLowerCase();
-        const threats = await dataStore.threats.findAll();
-        const activeThreats = threats.filter((t) => t.status !== 'resolved');
-        const highCount = activeThreats.filter((t) => t.severity === 'high').length;
-        const ipFreq = {};
-        activeThreats.forEach((t) => {
-            ipFreq[t.source_ip] = (ipFreq[t.source_ip] || 0) + 1;
-        });
-        const repeatingIps = Object.keys(ipFreq).filter((ip) => ipFreq[ip] >= 3);
-        const isHighRisk = highCount > 2 || repeatingIps.length > 0;
-
-        let reply = '';
-        if (q.includes('safe') || q.includes('status') || q.includes('system')) {
-            reply = isHighRisk
-                ? `🚨 System Status: CRITICAL. ${highCount} active high-severity threats detected. Immediate intervention recommended.`
-                : `✅ System Status: SECURE. ${activeThreats.length} active threats monitored; no critical anomalies.`;
-        } else if (q.includes('ip') || q.includes('block') || q.includes('address')) {
-            reply = repeatingIps.length > 0
-                ? `⚠️ Suspicious repeating IPs detected: ${repeatingIps.slice(0, 5).join(', ')}. Recommend simulated blacklisting.`
-                : `✅ No suspicious repeating IP patterns detected in active threats.`;
-        } else if (q.includes('ddos') || q.includes('attack') || q.includes('threat')) {
-            const ddos = activeThreats.filter((t) => t.type.toLowerCase().includes('ddos')).length;
-            reply = `📊 Threat Breakdown — Active DDoS: ${ddos}, Active High Severity: ${highCount}, Total Logged: ${threats.length}.`;
-        } else if (q.includes('recommend') || q.includes('do') || q.includes('action') || q.includes('fix')) {
-            reply = isHighRisk
-                ? `🛡️ Recommended Actions:\n1. Flag/block repeating IPs\n2. Tighten firewall rules\n3. Enable rate limiting\n4. Audit activity logs\n5. Patch reported vulnerabilities`
-                : `✅ System looks stable. Recommended Routine:\n1. Run system updates\n2. Review activity logs weekly\n3. Audit vulnerability reports\n4. Keep monitoring active`;
-        } else if (q.includes('hello') || q.includes('hi') || q.includes('hey')) {
-            reply = `👋 CyberShield AI online. Ask me about system safety, active threats, suspicious IPs, or security recommendations.`;
-        } else if (q.includes('total') || q.includes('count') || q.includes('how many')) {
-            reply = `📈 Total threats logged: ${threats.length} (${activeThreats.length} active, ${highCount} high-severity, ${repeatingIps.length} repeating IPs).`;
-        } else {
-            reply = `🤖 I can help with system status, threat breakdowns, suspicious IPs, and recommendations. Try asking "Is my system safe?" or "Any suspicious IPs?".`;
-        }
-
-        return res.json({ reply });
+        const result = await aiAnalyst.investigate({ query: rawMessage, mode: 'auto' });
+        return res.json(result);
     } catch (err) {
         console.error('[THREAT ERROR] chatbot:', err.message);
         return res.status(500).json({ message: 'Unable to analyze threat data right now' });

@@ -1,17 +1,25 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
-const { rateLimit } = require('express-rate-limit');
 const dotenv = require('dotenv');
 
 const connectDB = require('./config/db');
 const dataStore = require('./utils/dataStore');
 const { startFeedScheduler } = require('./services/feedCollector');
+const {
+    rejectNoSqlOperators,
+    authLimiter,
+    apiLimiter,
+    computeLimiter,
+} = require('./middleware/securityMiddleware');
 const threatRoutes = require('./routes/threatRoutes');
 const logRoutes = require('./routes/logRoutes');
 const vulnerabilityRoutes = require('./routes/vulnerabilityRoutes');
 const feedRoutes = require('./routes/feedRoutes');
 const mlRoutes = require('./routes/mlRoutes');
+const intelRoutes = require('./routes/intelRoutes');
+const analystRoutes = require('./routes/analystRoutes');
+const incidentRoutes = require('./routes/incidentRoutes');
 const authRoutes = require('./routes/authRoutes');
 const { protect } = require('./middleware/authMiddleware');
 
@@ -33,6 +41,7 @@ app.use(helmet());
 const allowedOrigins = [
     'http://localhost:5173',
     'https://cybershield-threat-intelligence-henna.vercel.app',
+    'https://cybershield-threat-intelligence-awn.vercel.app',
     ...(process.env.FRONTEND_URL
         ? process.env.FRONTEND_URL.split(',').map((u) => u.trim().replace(/\/+$/, ''))
         : []),
@@ -54,17 +63,7 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '100kb' }));
-
-// Rate limit authentication endpoints
-const authLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 50,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: {
-        message: 'Too many authentication attempts. Please try again later.',
-    },
-});
+app.use('/api', apiLimiter, rejectNoSqlOperators);
 
 // Routes
 app.use('/api/auth', authLimiter, authRoutes);
@@ -72,7 +71,10 @@ app.use('/api/threats', protect, threatRoutes);
 app.use('/api/logs', protect, logRoutes);
 app.use('/api/vulnerabilities', protect, vulnerabilityRoutes);
 app.use('/api/feeds', protect, feedRoutes);
-app.use('/api/ml', protect, mlRoutes);
+app.use('/api/ml', protect, computeLimiter, mlRoutes);
+app.use('/api/intel', protect, intelRoutes);
+app.use('/api/analyst', protect, computeLimiter, analystRoutes);
+app.use('/api/incidents', protect, incidentRoutes);
 
 // Health & Root Routes
 app.get('/', (req, res) => {
@@ -84,6 +86,8 @@ app.get('/api/health', (req, res) => {
         status: 'ok',
         service: 'cybershield-api',
         database: dataStore.isMongoConnected() ? 'mongodb' : 'standalone-fallback',
+        uptimeSeconds: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
     });
 });
 

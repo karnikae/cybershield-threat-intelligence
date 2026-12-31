@@ -11,6 +11,7 @@ const Log = require('../models/Log');
 const FeedStatus = require('../models/FeedStatus');
 const CveRecord = require('../models/CveRecord');
 const Prediction = require('../models/Prediction');
+const Incident = require('../models/Incident');
 
 const STORE_FILE = path.join(__dirname, '..', 'data', 'fallback-store.json');
 
@@ -161,6 +162,7 @@ function createInitialMemoryStore() {
         feedStatuses: [],
         cves: [],
         predictions: [],
+        incidents: [],
     };
 }
 
@@ -175,6 +177,7 @@ function ensureStoreShape(parsed) {
         feedStatuses: Array.isArray(parsed.feedStatuses) ? parsed.feedStatuses : [],
         cves: Array.isArray(parsed.cves) ? parsed.cves : [],
         predictions: Array.isArray(parsed.predictions) ? parsed.predictions : [],
+        incidents: Array.isArray(parsed.incidents) ? parsed.incidents : [],
     };
 }
 
@@ -705,6 +708,170 @@ const predictions = {
     },
 };
 
+const incidents = {
+    async findAll({ status, severity, q } = {}) {
+        const sevRank = { critical: 4, high: 3, medium: 2, low: 1 };
+        const closedSet = new Set(['resolved', 'closed']);
+
+        let list;
+        if (isMongoConnected()) {
+            const query = {};
+            if (status) query.status = String(status).toLowerCase();
+            if (severity) query.severity = String(severity).toLowerCase();
+            if (q) {
+                const escaped = String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const regex = new RegExp(escaped, 'i');
+                query.$or = [{ caseNumber: regex }, { title: regex }, { linkedIndicator: regex }, { description: regex }];
+            }
+            list = await Incident.find(query).limit(200);
+        } else {
+            list = [...getMemoryStore().incidents];
+            if (status) list = list.filter((i) => i.status === String(status).toLowerCase());
+            if (severity) list = list.filter((i) => i.severity === String(severity).toLowerCase());
+            if (q) {
+                const needle = String(q).toLowerCase();
+                list = list.filter((i) =>
+                    [i.caseNumber, i.title, i.linkedIndicator, i.description]
+                        .filter(Boolean)
+                        .some((v) => String(v).toLowerCase().includes(needle))
+                );
+            }
+        }
+
+        return list.sort((a, b) => {
+            const aClosed = closedSet.has(a.status) ? 1 : 0;
+            const bClosed = closedSet.has(b.status) ? 1 : 0;
+            if (aClosed !== bClosed) return aClosed - bClosed;
+            const sDiff = (sevRank[b.severity] || 0) - (sevRank[a.severity] || 0);
+            if (sDiff !== 0) return sDiff;
+            return new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0);
+        });
+    },
+
+    async create(payload) {
+        if (isMongoConnected()) {
+            return Incident.create(payload);
+        }
+        const store = getMemoryStore();
+        const now = new Date().toISOString();
+        const doc = {
+            _id: generateId(),
+            ...payload,
+            createdAt: now,
+            updatedAt: now,
+        };
+        store.incidents.unshift(doc);
+        persistMemoryStore();
+        return doc;
+    },
+
+    async addNote(id, { author, content }) {
+        if (!isValidId(id)) return { invalidId: true };
+        const now = new Date().toISOString();
+        const note = { _id: generateId(), author, content, createdAt: now };
+        const event = {
+            _id: generateId(),
+            eventType: 'note_added',
+            message: `Analyst note added: "${content.slice(0, 120)}${content.length > 120 ? '...' : ''}"`,
+            actor: author,
+            createdAt: now,
+        };
+
+        if (isMongoConnected()) {
+            const doc = await Incident.findByIdAndUpdate(
+                id,
+                { $push: { notes: note, timeline: event } },
+                { new: true }
+            );
+            return doc ? { data: doc } : { notFound: true };
+        }
+
+        const store = getMemoryStore();
+        const inc = store.incidents.find((i) => i._id === id);
+        if (!inc) return { notFound: true };
+        inc.notes = Array.isArray(inc.notes) ? [...inc.notes, note] : [note];
+        inc.timeline = Array.isArray(inc.timeline) ? [...inc.timeline, event] : [event];
+        inc.updatedAt = now;
+        persistMemoryStore();
+        return { data: inc };
+    },
+
+    async updateStatus(id, { status, actor }) {
+        if (!isValidId(id)) return { invalidId: true };
+        const now = new Date().toISOString();
+        const event = {
+            _id: generateId(),
+            eventType: 'status_change',
+            message: `Status transitioned to "${status}".`,
+            actor,
+            createdAt: now,
+        };
+
+        if (isMongoConnected()) {
+            const doc = await Incident.findByIdAndUpdate(
+                id,
+                { $set: { status }, $push: { timeline: event } },
+                { new: true }
+            );
+            return doc ? { data: doc } : { notFound: true };
+        }
+
+        const store = getMemoryStore();
+        const inc = store.incidents.find((i) => i._id === id);
+        if (!inc) return { notFound: true };
+        inc.status = status;
+        inc.timeline = Array.isArray(inc.timeline) ? [...inc.timeline, event] : [event];
+        inc.updatedAt = now;
+        persistMemoryStore();
+        return { data: inc };
+    },
+
+    async approveAction(id, { actor }) {
+        if (!isValidId(id)) return { invalidId: true };
+        const now = new Date().toISOString();
+        const event = {
+            _id: generateId(),
+            eventType: 'action_approved',
+            message: `Administrator (${actor}) approved simulated containment action; case marked contained.`,
+            actor,
+            createdAt: now,
+        };
+
+        if (isMongoConnected()) {
+            const doc = await Incident.findByIdAndUpdate(
+                id,
+                {
+                    $set: {
+                        status: 'contained',
+                        'pendingContainmentAction.executed': true,
+                        'pendingContainmentAction.approvedBy': actor,
+                        'pendingContainmentAction.approvedAt': new Date(now),
+                    },
+                    $push: { timeline: event },
+                },
+                { new: true }
+            );
+            return doc ? { data: doc } : { notFound: true };
+        }
+
+        const store = getMemoryStore();
+        const inc = store.incidents.find((i) => i._id === id);
+        if (!inc) return { notFound: true };
+        inc.status = 'contained';
+        inc.pendingContainmentAction = {
+            ...(inc.pendingContainmentAction || {}),
+            requiresAdminApproval: true,
+            executed: true,
+            approvedBy: actor,
+            approvedAt: now,
+        };
+        inc.timeline = Array.isArray(inc.timeline) ? [...inc.timeline, event] : [event];
+        inc.updatedAt = now;
+        persistMemoryStore();
+        return { data: inc };
+    },
+};
+
 module.exports = {
     isMongoConnected,
     users,
@@ -714,4 +881,5 @@ module.exports = {
     feeds,
     logs,
     predictions,
+    incidents,
 };
